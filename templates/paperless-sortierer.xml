@@ -9,6 +9,8 @@
   <Support>https://github.com/Homelab-Solutions/paperless-sortierer/issues</Support>
   <Project>https://github.com/Homelab-Solutions/paperless-sortierer</Project>
   <Overview>Sortiert neue Dokumente in Paperless-ngx vor (Korrespondent, Typ, Tags) mit Regeln und lokaler KI (Ollama); Zeitplan, Statusseite und Konten mit 2FA.</Overview>
+  <Category>Productivity: AI:</Category>
+  <Icon>https://raw.githubusercontent.com/homelab-solutions/paperless-sortierer/main/paperless-sortierer-icon.png</Icon>
   <WebUI>http://[IP]:[PORT:3014]/</WebUI>
   <TemplateURL>https://raw.githubusercontent.com/homelab-solutions/paperless-sortierer/main/templates/paperless-sortierer.xml</TemplateURL>
   <Config Name="WebUI-Port" Target="3014" Default="3014" Mode="tcp" Description="Port der Weboberfläche" Type="Port" Display="always" Required="true" Mask="false">3014</Config>

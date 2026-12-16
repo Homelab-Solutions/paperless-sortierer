@@ -2,5 +2,6 @@
   "name": "paperless-sortierer",
   "version": "1.0.0",
   "private": true,
-  "description": "Versionsnummer fuer Releases (Python-Anwendung)"
+  "description": "Versionsnummer fuer Releases (Python-Anwendung)",
+  "license": "MIT"
 }

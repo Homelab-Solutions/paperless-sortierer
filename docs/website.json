@@ -1,0 +1,16 @@
+{
+  "title_de": "Paperless-Sortierer",
+  "title_en": "Paperless Sorter",
+  "summary_de": "Sortiert neue Dokumente in Paperless-ngx vor: Kategorie, Titel, Person und fehlende Korrespondenten. Die KI läuft lokal über Ollama.",
+  "summary_en": "Pre-sorts new documents in Paperless-ngx: category, title, person and missing correspondents. The AI runs locally via Ollama.",
+  "description_de": "Der Paperless-Sortierer geht regelmäßig die neuen Posteingänge einer Paperless-ngx-Instanz durch und ergänzt, was fehlt: die Kategorie als Custom Field, einen aussagekräftigen Titel ohne Datum, die Person über den Speicherpfad und fehlende Korrespondenten. Sichere Dokumente werden abgeschlossen, unsichere bekommen das Etikett »#prüfen« und eine Notiz mit der Begründung.\n\nDie Auswertung läuft ausschließlich über ein lokales Ollama-Modell, damit vertrauliche Dokumente das Haus nicht verlassen. Im Betrieb legt der Zeitplan Läufe in festen Abständen an; jeder Lauf ist begrenzt und lässt sich pausieren oder manuell starten.\n\nDie Weboberfläche zeigt den Status, ein Live-Protokoll und die zuletzt angelegten Korrespondenten. Änderungen lassen sich über die Protokollfunktion zurücknehmen. Konten mit Passwort-Hash, optionaler Zwei-Faktor-Anmeldung und Rollen schützen die Oberfläche. Technik: Python im Container, Konfiguration in einer JSON-Datei, Daten in einem eigenen Ordner.",
+  "description_en": "The Paperless Sorter periodically works through new inbox documents of a Paperless-ngx instance and fills in what is missing: the category as a custom field, a meaningful title without the date, the person via the storage path and missing correspondents. Confident results are completed, uncertain ones get the tag »#prüfen« and a note with the reason.\n\nThe analysis runs exclusively on a local Ollama model, so confidential documents never leave the house. In operation, a schedule starts runs at fixed intervals; every run is time-limited and can be paused or started manually.\n\nThe web interface shows the status, a live log and the most recently created correspondents. Changes can be reverted through the change log. Accounts with password hashes, optional two-factor sign-in and roles protect the interface. Technology: Python in a container, configuration in a JSON file, data in its own folder.",
+  "tags": [
+    "Paperless-ngx",
+    "Ollama",
+    "Dokumentenverwaltung",
+    "Python",
+    "Docker",
+    "Selbstgehostet"
+  ]
+}

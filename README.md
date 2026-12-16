@@ -4,6 +4,16 @@ Sortiert Dokumente in Paperless-ngx vor: Kategorie (Custom Field), Titel, Person
 Die KI läuft **nur lokal** über Ollama (Dokumente sind vertraulich). Sichere Dokumente werden abgeschlossen
 (`#unsortiert` entfernt, `#ki-zugeordnet` gesetzt), unsichere bekommen `#prüfen` und eine Notiz.
 
+![Startansicht](docs/screenshots/01-startseite.png)
+
+## Screenshots
+
+Die Bilder zeigen eine Demo-Instanz mit erfundenen Daten.
+
+- [`01-startseite.png`](docs/screenshots/01-startseite.png): Statusseite mit Zeitplan, Kennzahlen und den Schaltflächen Starten und Pausieren.
+- [`02-live-protokoll.png`](docs/screenshots/02-live-protokoll.png): Live-Protokoll eines Laufs mit Posteingang, Zuordnung je Dokument und Abschluss.
+- [`03-korrespondenten.png`](docs/screenshots/03-korrespondenten.png): Zuletzt angelegte Korrespondenten mit der Nummer des auslösenden Dokuments.
+
 ## Betrieb (AppFactory-Projekt, Port 3014)
 - Container `paperless-sortierer_app`; Weboberfläche `http://<host>:3014/`. Erstes Admin-Konto beim ersten Start aus
   `ADMIN_EMAIL` (sonst Anmeldename `admin`) und `INITIAL_PASSWORD` (mind. 10 Zeichen); danach unter „Mein Konto“ ändern.

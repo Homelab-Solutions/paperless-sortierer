@@ -6,7 +6,7 @@
   Sicherheitsoptionen nach docs/security.md der AppFactory. Daten: data/konten.db.
 - /healthz ohne Anmeldung (nur "ok").
 """
-import json, os, re, sys, threading, time, secrets
+import json, os, re, subprocess, sys, threading, time, secrets
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
