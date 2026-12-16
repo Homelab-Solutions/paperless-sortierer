@@ -68,3 +68,7 @@ Pflicht beim ersten Start: `PAPERLESS_URL`, `PAPERLESS_TOKEN`, `ADMIN_EMAIL`, `I
 
 Update: neues Image ziehen und den Container neu erstellen. Sicherung: den Datenordner kopieren.
 Zurück auf eine frühere Version: den entsprechenden Versions-Tag verwenden.
+
+## Support
+
+E-Mail: info@mildenberger.ms
