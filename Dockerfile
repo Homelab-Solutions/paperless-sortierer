@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM mirror.gcr.io/library/python:3.12-slim
 LABEL org.opencontainers.image.source="https://github.com/Homelab-Solutions/paperless-sortierer"
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 TZ=Europe/Berlin DATEN_DIR=/app/data PORT=3014
 WORKDIR /app

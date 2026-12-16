@@ -67,8 +67,17 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
-          docker push "$IMAGE:$TAG"
-          docker push "$IMAGE:latest"
+          # ghcr.io lehnt das erste Hochladen eines Pakets gelegentlich mit "denied" ab; deshalb bis zu drei Versuche.
+          hochladen() {
+            for versuch in 1 2 3; do
+              docker push "$1" && return 0
+              echo "Hochladen fehlgeschlagen (Versuch $versuch von 3)."
+              [ "$versuch" -lt 3 ] && sleep 30
+            done
+            return 1
+          }
+          hochladen "$IMAGE:$TAG"
+          hochladen "$IMAGE:latest"
           digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG")
           {
             echo "### Image veroeffentlicht"
