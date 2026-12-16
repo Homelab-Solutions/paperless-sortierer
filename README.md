@@ -1,0 +1,60 @@
+# Paperless-Sortierer
+
+Sortiert Dokumente in Paperless-ngx vor: Kategorie (Custom Field), Titel, Person (Speicherpfad), fehlende Korrespondenten.
+Die KI läuft **nur lokal** über Ollama (Dokumente sind vertraulich). Sichere Dokumente werden abgeschlossen
+(`#unsortiert` entfernt, `#ki-zugeordnet` gesetzt), unsichere bekommen `#prüfen` und eine Notiz.
+
+## Betrieb (AppFactory-Projekt, Port 3014)
+- Container `paperless-sortierer_app`; Weboberfläche `http://<host>:3014/`. Erstes Admin-Konto beim ersten Start aus
+  `ADMIN_EMAIL` (sonst Anmeldename `admin`) und `INITIAL_PASSWORD` (mind. 10 Zeichen); danach unter „Mein Konto“ ändern.
+- Zeitplan im Container (Takt aus den Einstellungen), nie zwei Läufe gleichzeitig, Zeitlimit = Intervall − 1 min.
+  Erster Lauf 2 min nach dem Start. Status: „Jetzt starten“, „Pausieren/Fortsetzen“, Live-Protokoll (alle 2 s).
+- Ist der Ollama-Rechner aus, endet ein Lauf sofort; der nächste macht weiter.
+- Daten in `./data`: `einstellungen.json`, `konten.db` (Konten, Sitzungen, Sicherheitsoptionen, Protokoll), `zustand.json`,
+  `aenderungen.jsonl`, `lauf.log`, `korrespondenten_angelegt.jsonl`, `pausiert`.
+
+## Konten und Sicherheit (Sicherheitsstandard der AppFactory, Anmeldemaske Schema 2)
+- Rollen: **Administrator** (alles) und **Nutzer** (nur Status und Live-Protokoll). Passwörter mit Argon2.
+- Zwei-Faktor-Anmeldung (TOTP, QR-Code, 10 Wiederherstellungscodes); Admin wählt aus/optional/Pflicht und kann 2FA zurücksetzen.
+- Registrierung (nur mit E-Mail-Bestätigung, Bot-Schutz, vom Admin einschaltbar), Einladungslinks, „Passwort vergessen“
+  per E-Mail (mit Sperr-Link „Das war ich nicht“; Freigabe mit 2FA-Code oder durch den Admin), ohne SMTP über die Konsole.
+- Admin unter „Sicherheit“: Angemeldet bleiben (nur Sitzung / 1–12 Monate), Whitelist-Netze (ohne Anmeldung als gewähltes Konto
+  oder „angemeldet bleiben“ nur von dort), Anmeldung nur per Einmalpasswort, öffentliche Adresse für Mail-Links.
+- „E-Mail“: SMTP mit Anbieter-Vorschlägen, automatischem Speichern, Verbindungsprüfung ohne Versand, Test-Mail.
+  Passwort und 2FA-Geheimnisse AES-GCM-verschlüsselt (`SCHLUESSEL` in `.env`).
+- „Protokoll“: Anmeldungen und Änderungen ohne Geheimnisse.
+- Konsole (Notfall): `docker exec -it paperless-sortierer_app python -I verwaltung.py hilfe`
+  (`passwort`, `admin-anlegen`, `2fa-aus`, `entsperren`, `einmal`, `anmeldung-normal`, `liste`).
+- Hinter einem HTTPS-Proxy `VERTRAUTER_PROXY` (und ggf. `HTTPS=true`) setzen, damit Adressen und `Secure`-Cookies stimmen.
+
+## Konfiguration
+- Zugangsdaten in `.env` (Vorlage `.env.example`): `PAPERLESS_URL`, `PAPERLESS_TOKEN`, `ADMIN_EMAIL`, `INITIAL_PASSWORD`, `SCHLUESSEL`.
+  Nach einer Token-Änderung: `.env` anpassen, dann `docker compose up -d`.
+- Alle Regeln über „Einstellungen“ in der Weboberfläche (Auswahllisten aus Paperless), gespeichert in `data/einstellungen.json` (Aufbau und Standardwerte: `sortierer/einstellungen.py`):
+  KI (Adresse, Modell, eigene Anweisungen), Zeitplan, Tags, erlaubte Aktionen (Titel, Kategorie, Person,
+  Korrespondent anlegen/umstellen, Notizen), Kategorie-Feld und -Hinweise, Personen (Vorname → Speicherpfad,
+  Nachnamen, gemeinsamer Pfad), Kontoauszug-Regel, Korrespondenten-Aliase. Fehlt die Datei, wird sie beim Start
+  aus Standardwerten (und alten Umgebungsvariablen) angelegt. Änderungen gelten ab dem nächsten Lauf.
+
+## Rückgängig
+```
+docker exec paperless-sortierer_app python -I sortierer/rueckgaengig.py <id> [<id> ...]
+```
+Setzt Titel, Tags, Kategorie, Speicherpfad und Korrespondent auf den ältesten protokollierten Stand. Angelegte
+Korrespondenten und Notizen bleiben bestehen.
+
+## Regeln
+- Nie gelöscht; Dokumenttyp und ein bereits gesetzter Korrespondent werden nie automatisch geändert.
+- Speicherpfad nur für Person/Haushalt-Korrekturen (Haushalt/Gewerbe werden nie verschoben).
+- Korrespondent wird angelegt, zugeordnet oder umgestellt, wenn der Name eindeutig im Dokument steht und der bisher eingetragene nicht (sonst #prüfen). Eigene Schreiben (Personen und Nachnamen aus den Einstellungen) gelten nie als Absender.
+- Testaufruf ohne Schreiben: `docker exec paperless-sortierer_app python -I sortierer/sortierer.py --trocken --nur <ids>`.
+
+## Betrieb als Container
+
+Image: `ghcr.io/homelab-solutions/paperless-sortierer` (linux/amd64). Unraid-Vorlage: `templates/paperless-sortierer.xml`.
+Weboberfläche auf Port 3014, Daten unter `/app/data` (PUID/PGID, Standard 99:100).
+
+Pflicht beim ersten Start: `PAPERLESS_URL`, `PAPERLESS_TOKEN`, `ADMIN_EMAIL`, `INITIAL_PASSWORD` (mind. 10 Zeichen).
+
+Update: neues Image ziehen und den Container neu erstellen. Sicherung: den Datenordner kopieren.
+Zurück auf eine frühere Version: den entsprechenden Versions-Tag verwenden.
