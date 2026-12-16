@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Container version="2">
+  <Name>Paperless-Sortierer</Name>
+  <Repository>ghcr.io/homelab-solutions/paperless-sortierer:latest</Repository>
+  <Registry>https://github.com/Homelab-Solutions/paperless-sortierer/pkgs/container/paperless-sortierer</Registry>
+  <Network>bridge</Network>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Homelab-Solutions/paperless-sortierer/issues</Support>
+  <Project>https://github.com/Homelab-Solutions/paperless-sortierer</Project>
+  <Overview>Sortiert neue Dokumente in Paperless-ngx vor (Korrespondent, Typ, Tags) mit Regeln und lokaler KI (Ollama); Zeitplan, Statusseite und Konten mit 2FA.</Overview>
+  <WebUI>http://[IP]:[PORT:3014]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/homelab-solutions/paperless-sortierer/main/templates/paperless-sortierer.xml</TemplateURL>
+  <Config Name="WebUI-Port" Target="3014" Default="3014" Mode="tcp" Description="Port der Weboberfläche" Type="Port" Display="always" Required="true" Mask="false">3014</Config>
+  <Config Name="Daten" Target="/app/data" Default="/mnt/user/appdata/paperless-sortierer" Mode="rw" Description="Persistente Daten" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/paperless-sortierer</Config>
+  <Config Name="PAPERLESS_URL" Target="PAPERLESS_URL" Default="" Mode="" Description="Adresse von Paperless-ngx" Type="Variable" Display="always" Required="true" Mask="false"></Config>
+  <Config Name="PAPERLESS_TOKEN" Target="PAPERLESS_TOKEN" Default="" Mode="" Description="API-Token eines eigenen Paperless-Benutzers" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="ADMIN_EMAIL" Target="ADMIN_EMAIL" Default="admin" Mode="" Description="Anmeldename des ersten Administrators" Type="Variable" Display="always" Required="true" Mask="false">admin</Config>
+  <Config Name="INITIAL_PASSWORD" Target="INITIAL_PASSWORD" Default="" Mode="" Description="Startpasswort, mindestens 10 Zeichen (nur erster Start)" Type="Variable" Display="always" Required="true" Mask="true"></Config>
+  <Config Name="OLLAMA_URL" Target="OLLAMA_URL" Default="" Mode="" Description="Adresse von Ollama (nur Startwert)" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="OLLAMA_MODELL" Target="OLLAMA_MODELL" Default="" Mode="" Description="Modellname (nur Startwert)" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="Benutzer-ID der App und der Daten" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="Gruppen-ID der Daten" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>
