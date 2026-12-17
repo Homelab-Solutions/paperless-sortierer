@@ -25,7 +25,14 @@ LOG = os.path.join(ORDNER, 'lauf.log')
 os.umask(0o077)
 E = einstellungen.lade(ORDNER)
 AKT = E['aktionen']
-OLLAMA = E['ki']['url'].rstrip('/')
+OLLAMA = einstellungen.ki_adresse(E['ki'])
+CLOUD = einstellungen.ki_cloud(E['ki'])          # Ollama Cloud: kein JSON-Schema möglich, Antwort wird selbst geprüft
+KI_KOPF = {'Content-Type': 'application/json'}
+if einstellungen.ki_extern(E['ki']) and E['ki'].get('cloud_erlaubt') is not True:
+    sys.exit('KI außerhalb des eigenen Netzes ohne Einverständnis – Lauf abgebrochen (Einstellungen → KI)')
+if E['ki'].get('anbieter') == 'ollama_cloud':
+    if not os.environ.get('OLLAMA_API_KEY'): sys.exit('Ollama Cloud: API-Schlüssel fehlt (Einstellungen → KI)')
+    KI_KOPF['Authorization'] = 'Bearer ' + os.environ['OLLAMA_API_KEY']
 MODELL = E['ki']['modell']
 KAT_FELD = E['kategorie']['feld_id'] if AKT['kategorie'] else None
 TAG_FERTIG, TAG_PRUEFEN = E['tags']['fertig'], E['tags']['pruefen']
@@ -69,7 +76,7 @@ def alle(pfad, params=''):
 
 def ollama_da():
     try:
-        with urllib.request.urlopen(OLLAMA + '/api/tags', timeout=4) as r:
+        with urllib.request.urlopen(urllib.request.Request(OLLAMA + '/api/tags', headers=KI_KOPF), timeout=8) as r:
             return any(m['name'] == MODELL for m in json.load(r)['models'])
     except Exception:
         return False
@@ -138,11 +145,36 @@ SCHEMA = {'type': 'object', 'properties': _eig,
 EIGENE = (E['ki'].get('eigene_anweisungen') or '').strip()
 
 def ki_aufruf(prompt, schema, kontext, zeitlimit):
+    if CLOUD: return ki_aufruf_cloud(prompt, schema, kontext, zeitlimit)
     body = json.dumps({'model': MODELL, 'prompt': prompt, 'stream': False, 'think': False, 'format': schema,
                        'options': {'temperature': 0, 'num_ctx': kontext}}).encode()
     with urllib.request.urlopen(urllib.request.Request(OLLAMA + '/api/generate', data=body,
                                 headers={'Content-Type': 'application/json'}), timeout=zeitlimit) as r:
         return json.loads(json.load(r)['response'])
+
+def ki_aufruf_cloud(prompt, schema, kontext, zeitlimit):
+    # Ollama Cloud unterstützt keine strukturierten Ausgaben (docs.ollama.com/cloud): Schema in die Anweisung, Antwort prüfen.
+    text = (prompt + '\n\nAntworte ausschließlich mit EINEM JSON-Objekt ohne Markdown und ohne weiteren Text, '
+            'passend zu diesem JSON-Schema:\n' + json.dumps(schema, ensure_ascii=False))
+    body = json.dumps({'model': MODELL, 'messages': [{'role': 'user', 'content': text}], 'stream': False,
+                       'options': {'temperature': 0, 'num_ctx': kontext}}).encode()
+    with urllib.request.urlopen(urllib.request.Request(OLLAMA + '/api/chat', data=body, headers=KI_KOPF), timeout=zeitlimit) as r:
+        return json_aus_antwort(json.load(r)['message']['content'], schema)
+
+def json_aus_antwort(text, schema):
+    text = re.sub(r'<think>.*?</think>', '', text or '', flags=re.S)
+    a, b = text.find('{'), text.rfind('}')
+    if a < 0 or b < a: raise ValueError('KI-Antwort enthält kein JSON')
+    d = json.loads(text[a:b + 1])
+    if not isinstance(d, dict): raise ValueError('KI-Antwort ist kein JSON-Objekt')
+    for k in schema.get('required', []):
+        if k not in d: raise ValueError(f'KI-Antwort ohne Feld {k}')
+    for k, regel in schema.get('properties', {}).items():
+        if k not in d: continue
+        if regel.get('type') == 'boolean' and not isinstance(d[k], bool): raise ValueError(f'KI-Antwort: {k} ist kein Wahrheitswert')
+        if regel.get('type') == 'string' and not isinstance(d[k], str): raise ValueError(f'KI-Antwort: {k} ist kein Text')
+        if 'enum' in regel and d[k] not in regel['enum']: raise ValueError(f'KI-Antwort: {k} nicht aus der Liste')
+    return d
 
 def ki_prompt(x, inhalt, hinweis):
     punkte = ['absender_im_dokument: Wer hat das Dokument ausgestellt (Firma/Behörde/Person, kurz)? Leer, wenn nicht erkennbar.',

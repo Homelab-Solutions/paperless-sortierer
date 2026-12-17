@@ -5,15 +5,17 @@ Fehlt die Datei, wird sie beim ersten Laden aus den Standardwerten und den alten
 (OLLAMA_URL, OLLAMA_MODELL, INTERVALL_MINUTEN, LIMIT, PRUEFEN, HAUSHALT_NACHNAME) angelegt.
 Zugangsdaten (Paperless-Token) stehen NICHT hier, sondern in der Umgebung (.env).
 """
-import copy, json, os
+import copy, ipaddress, json, os
+from urllib.parse import urlparse
 
 VERSION = 1
 
 STANDARD = {
     'version': VERSION,
     'ki': {
-        'anbieter': 'ollama',                     # vorerst nur Ollama (lokal)
-        'url': 'http://localhost:11434',
+        'anbieter': 'ollama',                     # ollama = eigener Ollama-Server; ollama_cloud = https://ollama.com mit API-Schlüssel
+        'url': 'http://localhost:11434',          # nur für anbieter=ollama
+        'cloud_erlaubt': False,                   # ausdrückliches Einverständnis, wenn Texte das eigene Netz verlassen
         'modell': 'qwen3:14b',
         'kontext': 8192,                          # num_ctx
         'zeitlimit_sekunden': 300,
@@ -93,10 +95,48 @@ def aus_umgebung(env):
     return e
 
 
+CLOUD_URL = 'https://ollama.com'
+LOKALE_ENDUNGEN = ('.local', '.lan', '.home', '.internal', '.home.arpa', '.fritz.box', '.localdomain')
+
+
+def ki_adresse(ki):
+    return CLOUD_URL if ki.get('anbieter') == 'ollama_cloud' else str(ki.get('url', '')).rstrip('/')
+
+
+def ist_cloud_modell(name):
+    """Cloud-Modelle über einen eigenen Ollama-Server heißen z. B. gpt-oss:120b-cloud oder gemma4:cloud."""
+    n = (name or '').lower()
+    return n.endswith('-cloud') or n.endswith(':cloud')
+
+
+def ki_cloud(ki):
+    """True, wenn die Anfragen bei Ollama Cloud landen (direkt oder über den eigenen Server)."""
+    return ki.get('anbieter') == 'ollama_cloud' or ist_cloud_modell(ki.get('modell'))
+
+
+def adresse_lokal(url):
+    host = (urlparse(url).hostname or '').lower()
+    if not host: return False
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip.is_loopback or ip.is_link_local
+    except ValueError:
+        return '.' not in host or host.endswith(LOKALE_ENDUNGEN)
+
+
+def ki_extern(ki):
+    """True, wenn Dokumenttexte das eigene Netz verlassen (Cloud oder öffentliche Adresse)."""
+    return ki_cloud(ki) or not adresse_lokal(ki_adresse(ki))
+
+
 def pruefe(e):
     """Liste von Fehlermeldungen (leer = in Ordnung)."""
     f = []
-    if not str(e['ki'].get('url', '')).startswith(('http://', 'https://')): f.append('KI-Adresse muss mit http:// oder https:// beginnen')
+    if e['ki'].get('anbieter') not in ('ollama', 'ollama_cloud'): f.append('KI-Anbieter unbekannt')
+    elif e['ki']['anbieter'] == 'ollama' and not str(e['ki'].get('url', '')).startswith(('http://', 'https://')):
+        f.append('KI-Adresse muss mit http:// oder https:// beginnen')
+    elif ki_extern(e['ki']) and e['ki'].get('cloud_erlaubt') is not True:
+        f.append('Die KI läuft außerhalb des eigenen Netzes – dafür bitte das Einverständnis unter „KI“ bestätigen')
     if not e['ki'].get('modell'): f.append('KI-Modell fehlt')
     z = e['zeitplan']
     if not isinstance(z.get('intervall_minuten'), int) or z['intervall_minuten'] < 5: f.append('Intervall: mindestens 5 Minuten')

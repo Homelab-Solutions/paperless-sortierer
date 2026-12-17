@@ -56,7 +56,9 @@ def lauf():
         cmd = [sys.executable, '-I', os.path.join(HIER, 'sortierer', 'sortierer.py')]
         try:
             # Ausgabe schreibt der Sortierer selbst nach data/lauf.log
-            erg = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=zeitlimit, text=True)
+            umgebung = dict(os.environ)
+            if ki_schluessel(): umgebung['OLLAMA_API_KEY'] = ki_schluessel()
+            erg = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=zeitlimit, text=True, env=umgebung)
             code = erg.returncode
             if code:
                 fehler = (erg.stderr or '').strip().splitlines()[-1:] or ['?']
@@ -147,16 +149,28 @@ def starte_konten():
     if herkunft == 'datei':
         print('Hinweis: Schlüssel liegt in data/.schluessel (für mehr Schutz SCHLUESSEL in der .env setzen)', flush=True)
     if not speicher.eins('SELECT id FROM benutzer LIMIT 1'):
-        pw = os.environ.get('INITIAL_PASSWORD', '')
-        email = (os.environ.get('ADMIN_EMAIL') or 'admin').strip()
-        if pw and not schutz.passwort_fehler(pw):
-            speicher.einfuegen('INSERT INTO benutzer(email, name, pw_hash, rolle, bestaetigt, erstellt) VALUES(?,?,?,?,1,?)',
-                               email, 'Administrator', schutz.passwort_hash(pw), 'admin', time.time())
-            speicher.protokolliere('Erstes Admin-Konto angelegt', email)
-            print(f'Erstes Admin-Konto „{email}“ mit INITIAL_PASSWORD angelegt – Passwort nach der Anmeldung ändern', flush=True)
-        else:
-            print('Kein Konto vorhanden: INITIAL_PASSWORD (mind. 10 Zeichen) in der .env setzen oder '
-                  '„python -I verwaltung.py admin-anlegen <E-Mail>“ ausführen', flush=True)
+        # Erster Start (docs/security.md, Abschnitt 0): ADMIN_USER (Standard admin), ADMIN_PASSWORD (leer = admin),
+        # Wechsel des Passworts ist Pflicht. INITIAL_PASSWORD/ADMIN_EMAIL gelten als ältere Namen weiter.
+        name = (os.environ.get('ADMIN_USER') or os.environ.get('ADMIN_EMAIL') or 'admin').strip()[:200]
+        pw = os.environ.get('ADMIN_PASSWORD') or os.environ.get('INITIAL_PASSWORD') or ''
+        standard = not pw
+        speicher.einfuegen('INSERT INTO benutzer(email, name, pw_hash, rolle, bestaetigt, passwort_wechseln, erstellt) '
+                           'VALUES(?,?,?,?,1,1,?)', name, 'Administrator', schutz.passwort_hash(pw or 'admin'), 'admin', time.time())
+        speicher.setze_option('erstzugang_standard', standard)
+        speicher.protokolliere('Erstes Admin-Konto angelegt', name, None, 'Standardpasswort' if standard else 'Passwort aus der Umgebung')
+        if not standard:
+            print(f'Erstes Admin-Konto „{name}“ mit dem Passwort aus ADMIN_PASSWORD angelegt – beim ersten Anmelden neues Passwort setzen', flush=True)
+    e = erstzugang()
+    if e:
+        print(f'Erstzugang: Benutzer „{e}“, Passwort „admin“ – sofort anmelden und ein eigenes Passwort setzen. '
+              'Bis dahin kann jeder mit Zugriff auf diese Seite das Konto übernehmen.', flush=True)
+
+
+def erstzugang():
+    """Anmeldename, solange das Standardpasswort des Erst-Admins gilt (sonst None)."""
+    if not speicher.option('erstzugang_standard'): return None
+    b = speicher.eins("SELECT email FROM benutzer WHERE rolle='admin' AND passwort_wechseln=1 ORDER BY id LIMIT 1")
+    return b['email'] if b else None
 
 
 def benutzer_von(bid):
@@ -270,18 +284,19 @@ class Handler(BaseHTTPRequestHandler):
         """Angemeldetes Konto (dict) oder None. Berücksichtigt die Whitelist."""
         t = self.cookie('sitzung')
         if t:
-            z = speicher.eins('SELECT s.*, b.email, b.name, b.rolle, b.totp_aktiv FROM sitzungen s JOIN benutzer b ON b.id=s.benutzer_id '
+            z = speicher.eins('SELECT s.*, b.email, b.name, b.rolle, b.totp_aktiv, b.passwort_wechseln FROM sitzungen s JOIN benutzer b ON b.id=s.benutzer_id '
                               'WHERE s.token_hash=? AND s.ablauf>? AND b.aktiv=1 AND b.bestaetigt=1 AND b.vorlaeufig_gesperrt=0', schutz.token_hash(t), time.time())
             if z:
                 if not z['dauerhaft']:
                     speicher.sql('UPDATE sitzungen SET ablauf=? WHERE token_hash=?', time.time() + SITZUNG_LEERLAUF, z['token_hash'])
                 return {'id': z['benutzer_id'], 'email': z['email'], 'name': z['name'], 'rolle': z['rolle'],
-                        'totp_aktiv': z['totp_aktiv'], 'csrf': z['csrf'], 'token_hash': z['token_hash'], 'whitelist': False}
+                        'totp_aktiv': z['totp_aktiv'], 'csrf': z['csrf'], 'token_hash': z['token_hash'], 'whitelist': False,
+                        'wechseln': bool(z['passwort_wechseln'])}
         if speicher.option('whitelist_wirkung') == 'ohne_anmeldung' and schutz.ip_in(self.ip(), speicher.option('whitelist_netze')):
             b = benutzer_von(speicher.option('whitelist_benutzer_id'))
             if b and b['aktiv'] and b['bestaetigt'] and not b['vorlaeufig_gesperrt']:
                 return {'id': b['id'], 'email': b['email'], 'name': b['name'], 'rolle': b['rolle'], 'totp_aktiv': b['totp_aktiv'],
-                        'csrf': schutz.signiere('whitelist:' + self.ip()), 'token_hash': None, 'whitelist': True}
+                        'csrf': schutz.signiere('whitelist:' + self.ip()), 'token_hash': None, 'whitelist': True, 'wechseln': False}
         return None
 
     def neue_sitzung(self, b, bleiben):
@@ -319,6 +334,9 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         p, q = u.path, parse_qs(u.query)
         if p == '/healthz': return self.antwort(200, 'ok', 'text/plain')
+        if p == '/api/auth/erststart':
+            e = erstzugang()
+            return self.antwort(200, json.dumps({'standardzugang': bool(e), 'benutzer': e or ''}), 'application/json; charset=utf-8')
         if p.startswith('/statisch/'):
             datei = STATISCH.get(p[10:])
             if not datei: return self.antwort(404, 'nicht gefunden', 'text/plain; charset=utf-8')
@@ -330,6 +348,7 @@ class Handler(BaseHTTPRequestHandler):
         if p in offen: return offen[p](q)
         n = self.nutzer()
         if not n: return self.umleiten('/anmelden')
+        if n['wechseln'] and p != '/konto': return self.umleiten('/konto')
         if self.zwei_fa_fehlt(n) and p != '/konto': return self.umleiten('/konto')
         if p in ('/', '/index.html'):
             return self.antwort(200, ansicht.status(n, n['csrf'], status_daten()))
@@ -378,6 +397,7 @@ class Handler(BaseHTTPRequestHandler):
             if n['token_hash']: speicher.sql('DELETE FROM sitzungen WHERE token_hash=?', n['token_hash'])
             self.audit('Abmeldung', n['email'])
             return self.umleiten('/anmelden', [self.setze_cookie('sitzung', '', 0)])
+        if n['wechseln'] and p != '/konto/passwort': return self.umleiten('/konto')
         if p.startswith('/konto'):
             if n['whitelist']: return self.antwort(403, ansicht.einfache_seite('Mein Konto', 'Ohne Anmeldung (Whitelist) kann das Konto nicht geändert werden.', ('/', 'Zum Status'), 'warn', n, n['csrf']))
             return self.p_konto(n, p, f, g)
@@ -406,7 +426,7 @@ class Handler(BaseHTTPRequestHandler):
     def s_anmelden(self, q, m=None, email=''):
         if self.nutzer(): return self.umleiten('/')
         einmal = speicher.option('anmeldemodus') == 'nur_einmalzugang' or q.get('einmal') == ['1']
-        return self.antwort(200 if not m else 400, ansicht.anmelden(m, email, einmal, self.bleiben_erlaubt()))
+        return self.antwort(200 if not m else 400, ansicht.anmelden(m, email, einmal, self.bleiben_erlaubt(), erstzugang=erstzugang()))
 
     def p_anmelden(self, f, g, q):
         email = g('email').strip()[:200]
@@ -643,7 +663,7 @@ class Handler(BaseHTTPRequestHandler):
         if speicher.option('zwei_fa') == 'aus' and not b['totp_aktiv'] and not einrichtung:
             m = m or ('ok', 'Die Zwei-Faktor-Anmeldung ist vom Administrator ausgeschaltet.')
         return self.antwort(200, ansicht.konto(n, n['csrf'], b, m, einrichtung, codes, self.zwei_fa_fehlt(n),
-                                               zwei_fa_aus=speicher.option('zwei_fa') == 'aus'))
+                                               zwei_fa_aus=speicher.option('zwei_fa') == 'aus', wechseln=n.get('wechseln', False)))
 
     def p_konto(self, n, p, f, g):
         b = benutzer_von(n['id'])
@@ -680,15 +700,18 @@ class Handler(BaseHTTPRequestHandler):
             speicher.sql('UPDATE benutzer SET wiederherstellung=? WHERE id=?', json.dumps(hashes), b['id'])
             self.audit('Neue Wiederherstellungscodes', b['email'])
             return self.s_konto(n, ('ok', 'Neue Codes erzeugt; die alten gelten nicht mehr.'), codes)
-        if self.zwei_fa_fehlt(n): return self.umleiten('/konto')
+        if self.zwei_fa_fehlt(n) and not n['wechseln']: return self.umleiten('/konto')
         if p == '/konto/passwort':
             if schutz.zu_oft('pwwechsel:' + str(b['id']), 10, 900): return self.s_konto(n, 'Zu viele Versuche. Bitte 15 Minuten warten.')
             if not schutz.passwort_ok(b['pw_hash'], g('alt')): return self.s_konto(n, 'Das aktuelle Passwort stimmt nicht.')
             fehler = schutz.passwort_fehler(g('passwort'), b['email']) or (g('passwort') != g('passwort2') and 'Die neuen Passwörter stimmen nicht überein.')
             if fehler: return self.s_konto(n, fehler)
-            speicher.sql('UPDATE benutzer SET pw_hash=? WHERE id=?', schutz.passwort_hash(g('passwort')), b['id'])
+            if schutz.passwort_ok(b['pw_hash'], g('passwort')): return self.s_konto(n, 'Bitte ein neues Passwort wählen.')
+            speicher.sql('UPDATE benutzer SET pw_hash=?, passwort_wechseln=0 WHERE id=?', schutz.passwort_hash(g('passwort')), b['id'])
+            if n['wechseln']: speicher.setze_option('erstzugang_standard', False)
             speicher.sql('DELETE FROM sitzungen WHERE benutzer_id=? AND token_hash<>?', b['id'], n['token_hash'])
-            self.audit('Passwort geändert', b['email'])
+            self.audit('Passwort geändert', b['email'], 'Pflichtwechsel' if n['wechseln'] else '')
+            if n['wechseln']: return self.umleiten('/')
             return self.s_konto(n, ('ok', 'Passwort geändert. Andere Geräte wurden abgemeldet.'))
         if p == '/konto/daten':
             if not schutz.passwort_ok(b['pw_hash'], g('alt')): return self.s_konto(n, 'Das aktuelle Passwort stimmt nicht.')
@@ -715,18 +738,29 @@ class Handler(BaseHTTPRequestHandler):
         alt = einstellungen.lade(DATEN)
         neu = einstellungen_seite.aus_formular(alt, f)
         fehler = einstellungen.pruefe(neu)
+        g = lambda k: (f.get(k) or [''])[0]
+        schluessel_neu, loeschen = g('ki_schluessel').strip(), g('ki_schluessel_loeschen') == '1'
+        if len(schluessel_neu) > 500 or any(c.isspace() for c in schluessel_neu): fehler.append('API-Schlüssel ungültig')
+        hat_schluessel = bool(schluessel_neu) or (bool(ki_schluessel()) and not loeschen)
+        if neu['ki']['anbieter'] == 'ollama_cloud' and not hat_schluessel: fehler.append('Für Ollama Cloud den API-Schlüssel eintragen')
         if fehler: return self.s_einstellungen(n, ('fehler', 'Nicht gespeichert: ' + '; '.join(fehler)), neu)
         einstellungen.speichere(DATEN, neu)
         geaendert = [k for k in neu if neu[k] != alt.get(k)]
+        if schluessel_neu:
+            speicher.setze_option('ki_api_schluessel', schutz.verschluessele(schluessel_neu, 'ki')); geaendert.append('API-Schlüssel (neu)')
+        elif loeschen:
+            speicher.setze_option('ki_api_schluessel', ''); geaendert.append('API-Schlüssel (gelöscht)')
+        if neu['ki'] != alt['ki'] and einstellungen.ki_extern(neu['ki']):
+            self.audit('KI außerhalb des eigenen Netzes eingestellt (Einverständnis bestätigt)', n['email'], einstellungen.ki_adresse(neu['ki']))
         self.audit('Sortierer-Einstellungen geändert', n['email'], ', '.join(geaendert) or 'keine Änderung')
         return self.s_einstellungen(n, ('ok', 'Gespeichert. Gilt ab dem nächsten Lauf.'))
 
     def p_einstellungen_test(self, n):
         E = einstellungen.lade(DATEN)
         ok_p, t_p = quellen.paperless_test()
-        modelle, fehler = quellen.ollama_modelle(E['ki']['url'])
+        modelle, fehler = ki_modelle(E)
         if fehler: ok_k, t_k = False, fehler
-        elif E['ki']['modell'] in modelle: ok_k, t_k = True, f"erreichbar, Modell {E['ki']['modell']} installiert"
+        elif E['ki']['modell'] in modelle: ok_k, t_k = True, f"erreichbar, Modell {E['ki']['modell']} vorhanden"
         else: ok_k, t_k = False, f"erreichbar, aber Modell {E['ki']['modell']} fehlt ({len(modelle)} andere installiert)"
         quellen.paperless_listen(neu=True)
         return self.s_einstellungen(n, tests=[('Paperless', ok_p, t_p), ('KI (Ollama)', ok_k, t_k)])
@@ -882,8 +916,24 @@ class Handler(BaseHTTPRequestHandler):
             self.audit('Mail fehlgeschlagen', None, mail.fehlertext(ex)); return False
 
 
+def ki_schluessel():
+    """Ollama-Cloud-Schlüssel: aus den Einstellungen (verschlüsselt), sonst aus OLLAMA_API_KEY."""
+    v = speicher.option('ki_api_schluessel')
+    if v:
+        try: return schutz.entschluessele(v, 'ki')
+        except Exception: return ''
+    return os.environ.get('OLLAMA_API_KEY', '')
+
+
+def ki_modelle(E):
+    cloud = E['ki'].get('anbieter') == 'ollama_cloud'
+    if cloud and not ki_schluessel(): return [], 'API-Schlüssel fehlt'
+    return quellen.ollama_modelle(einstellungen.ki_adresse(E['ki']), ki_schluessel() if cloud else '')
+
+
 def ansicht_einstellungen(n, E, m, tests):
-    return einstellungen_seite.seite(n, n['csrf'], E, quellen.paperless_listen(), quellen.ollama_modelle(E['ki']['url']), m, tests)
+    return einstellungen_seite.seite(n, n['csrf'], E, quellen.paperless_listen(), ki_modelle(E), m, tests,
+                                     schluessel_da=bool(ki_schluessel()))
 
 
 def aufraeum_schleife():

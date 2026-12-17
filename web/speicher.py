@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS audit (
 
 # Konservative Standardwerte (docs/security.md, Abschnitt 5)
 OPTIONEN_STANDARD = {
+    'erstzugang_standard': False,          # Erst-Admin mit bekanntem Standardpasswort, Wechsel noch offen
     'registrierung_offen': False,          # Selbstregistrierung (nur mit SMTP und Bestätigungslink)
     'zwei_fa': 'optional',                 # aus | optional | pflicht
     'angemeldet_bleiben_monate': 0,        # 0 = nur Sitzung; sonst 1/3/6/9/12
@@ -33,7 +34,8 @@ OPTIONEN_STANDARD = {
     'whitelist_wirkung': 'aus',            # aus | ohne_anmeldung | lange_anmeldung
     'whitelist_benutzer_id': None,         # Konto, als das ein Gerät aus der Whitelist ohne Anmeldung gilt
     'anmeldemodus': 'normal',              # normal | nur_einmalzugang (Passwort-Anmeldung aus)
-    'oeffentliche_adresse': '',            # für Links in E-Mails (z. B. https://sortierer.example.org)
+    'oeffentliche_adresse': '',
+    'ki_api_schluessel': '',               # Ollama-Cloud-Schlüssel, AES-GCM-verschlüsselt (Zweck „ki“)            # für Links in E-Mails (z. B. https://sortierer.example.org)
     'smtp': {'host': '', 'port': 587, 'benutzer': '', 'passwort_verschl': '', 'von': '', 'ssl': False},
 }
 
@@ -44,6 +46,9 @@ def oeffne(pfad):
         _db = sqlite3.connect(pfad, check_same_thread=False, isolation_level=None)
         _db.row_factory = sqlite3.Row
         _db.executescript(SCHEMA)
+        spalten = {r[1] for r in _db.execute('PRAGMA table_info(benutzer)')}
+        if 'passwort_wechseln' not in spalten:      # Erstzugang: Passwortwechsel erzwingen (docs/security.md, Abschnitt 0)
+            _db.execute('ALTER TABLE benutzer ADD COLUMN passwort_wechseln INTEGER NOT NULL DEFAULT 0')
         try:
             os.chmod(pfad, 0o600)
         except OSError:

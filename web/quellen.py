@@ -53,9 +53,9 @@ def paperless_test():
         return False, f'{type(e).__name__}: {str(e)[:200]}'
 
 
-def ollama_modelle(url):
+def ollama_modelle(url, schluessel=''):
     try:
-        d = _hole(url.rstrip('/') + '/api/tags', zeit=5)
+        d = _hole(url.rstrip('/') + '/api/tags', {'Authorization': 'Bearer ' + schluessel} if schluessel else None, zeit=8)
         return sorted(m['name'] for m in d.get('models', [])), None
     except Exception as e:
         return [], f'{type(e).__name__}: {str(e)[:200]}'

@@ -48,17 +48,17 @@ def main(a):
     if befehl == 'admin-anlegen':
         if speicher.eins('SELECT id FROM benutzer WHERE email=?', rest[0]): sys.exit('Konto gibt es schon.')
         pw = zufall()
-        speicher.einfuegen('INSERT INTO benutzer(email, name, pw_hash, rolle, bestaetigt, erstellt) VALUES(?,?,?,?,1,?)',
+        speicher.einfuegen('INSERT INTO benutzer(email, name, pw_hash, rolle, bestaetigt, passwort_wechseln, erstellt) VALUES(?,?,?,?,1,1,?)',
                            rest[0], 'Administrator', schutz.passwort_hash(pw), 'admin', time.time())
         speicher.protokolliere('Admin-Konto über die Konsole angelegt', rest[0])
-        print(f'Admin „{rest[0]}“ angelegt. Passwort (nur jetzt sichtbar, nach der Anmeldung ändern): {pw}'); return
+        print(f'Admin „{rest[0]}“ angelegt. Passwort (nur jetzt sichtbar; bei der Anmeldung muss ein eigenes gesetzt werden): {pw}'); return
     b = konto(rest[0])
     if befehl == 'passwort':
         pw = zufall()
-        speicher.sql('UPDATE benutzer SET pw_hash=? WHERE id=?', schutz.passwort_hash(pw), b['id'])
+        speicher.sql('UPDATE benutzer SET pw_hash=?, passwort_wechseln=1 WHERE id=?', schutz.passwort_hash(pw), b['id'])
         speicher.sql('DELETE FROM sitzungen WHERE benutzer_id=?', b['id'])
         speicher.protokolliere('Passwort über die Konsole zurückgesetzt', b['email'])
-        print(f'Neues Passwort für {b["email"]} (nur jetzt sichtbar, nach der Anmeldung ändern): {pw}')
+        print(f'Neues Passwort für {b["email"]} (nur jetzt sichtbar; bei der Anmeldung muss ein eigenes gesetzt werden): {pw}')
     elif befehl == '2fa-aus':
         speicher.sql("UPDATE benutzer SET totp_geheim=NULL, totp_aktiv=0, wiederherstellung='[]' WHERE id=?", b['id'])
         speicher.protokolliere('2FA über die Konsole zurückgesetzt', b['email']); print('2FA zurückgesetzt.')

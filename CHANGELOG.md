@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.1.0] - 2026-12-17
+
+- Weboberfläche mit Konten statt Basis-Anmeldung: Rollen, Zwei-Faktor-Anmeldung, Registrierung, „Passwort vergessen“ mit Sperr-Link, Whitelist, E-Mail-Einrichtung, Protokoll.
+- Erste Anmeldung mit `admin`/`admin` (änderbar über `ADMIN_USER`/`ADMIN_PASSWORD`), danach muss ein eigenes Passwort gesetzt werden.
+- Alle Regeln in der Weboberfläche einstellbar, mit Auswahllisten aus Paperless.
+- Anleitung zur Einrichtung von Paperless (Benutzer, Rechte, Token, Posteingang, Kategorie, Personen): `docs/paperless-einrichtung.md`.
+- KI wahlweise eigener Ollama-Server oder Ollama Cloud (API-Schlüssel verschlüsselt); Cloud und Server außerhalb des eigenen Netzes nur mit ausdrücklichem Einverständnis.
+
 ## [1.0.2] - 2026-12-16
 
 - Support-Adresse info@mildenberger.ms in der README ergänzt.

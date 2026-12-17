@@ -71,7 +71,10 @@ def rahmen(titel, inhalt, nutzer=None, csrf_token='', aktiv='', schmal=False, sk
 
 
 # ---------- Anmeldung ----------
-def anmelden(m=None, email='', nur_einmal=False, bleiben_monate=0, registrierung=False):
+def anmelden(m=None, email='', nur_einmal=False, bleiben_monate=0, registrierung=False, erstzugang=None):
+    hinweis = (f'''<div class="meldung warn"><b>Erster Start:</b> Anmeldung mit Benutzer <code>{e(erstzugang)}</code> und Passwort
+<code>admin</code>. Danach musst du ein eigenes Passwort setzen. Bis dahin kann jeder mit Zugriff auf diese Seite das Konto
+übernehmen – also jetzt anmelden.</div>''' if erstzugang and not nur_einmal else '')
     if nur_einmal:
         felder = (feld('E-Mail oder Benutzername', 'email', email, 'text', autocomplete='username', required=True) +
                   feld('Einmalpasswort', 'einmal', '', 'password', 'Vom Administrator ausgegeben, gilt nur einmal.',
@@ -80,7 +83,7 @@ def anmelden(m=None, email='', nur_einmal=False, bleiben_monate=0, registrierung
         felder = (feld('E-Mail oder Benutzername', 'email', email, 'text', autocomplete='username', required=True, autofocus=True) +
                   feld('Passwort', 'passwort', '', 'password', autocomplete='current-password', required=True))
     bleiben = haken(f'Angemeldet bleiben ({bleiben_monate} Monat{"e" if bleiben_monate != 1 else ""})', 'bleiben', False) if bleiben_monate else ''
-    return rahmen('Anmelden', f'''{meldung(m)}<form method="post" action="/anmelden">{felder}{bleiben}
+    return rahmen('Anmelden', f'''{hinweis}{meldung(m)}<form method="post" action="/anmelden">{felder}{bleiben}
 <div class="aktionen"><button>Anmelden</button></div></form>
 <p><a href="/passwort-vergessen">Passwort vergessen?</a> · <a href="/registrieren">Registrieren</a></p>
 <p class="hilfe"><a href="/entsperren">Konto vorläufig gesperrt? Mit 2FA-Code freigeben</a>{'' if nur_einmal else ' · <a href="/anmelden?einmal=1">Mit Einmalpasswort anmelden</a>'}</p>''', schmal=True)
@@ -172,8 +175,16 @@ def status(nutzer, csrf_token, d):
 
 
 # ---------- Mein Konto ----------
-def konto(nutzer, csrf_token, b, m=None, einrichtung=None, codes=None, zwang=False, zwei_fa_aus=False):
+def konto(nutzer, csrf_token, b, m=None, einrichtung=None, codes=None, zwang=False, zwei_fa_aus=False, wechseln=False):
     c = csrf(csrf_token)
+    if wechseln:
+        return rahmen('Passwort festlegen', f'''{meldung(m or ('warn', 'Bitte zuerst ein eigenes Passwort festlegen. Vorher ist nichts anderes möglich.'))}
+<form method="post" action="/konto/passwort">{c}
+{feld('Aktuelles Passwort', 'alt', '', 'password', 'Beim ersten Start „admin“ bzw. das Passwort aus ADMIN_PASSWORD.', autocomplete='current-password', required=True)}
+{feld('Neues Passwort', 'passwort', '', 'password', 'Mindestens 10 Zeichen.', autocomplete='new-password', required=True, minlength=10)}
+{feld('Neues Passwort wiederholen', 'passwort2', '', 'password', autocomplete='new-password', required=True)}
+<div class="aktionen"><button>Passwort speichern</button></div></form>
+<form method="post" action="/abmelden">{c}<button class="zweit">Abmelden</button></form>''', None, csrf_token, '/konto', schmal=True)
     if zwang:
         m = m or ('warn', 'Für dieses System ist die Zwei-Faktor-Anmeldung Pflicht. Bitte jetzt einrichten.')
     teile = [meldung(m)]

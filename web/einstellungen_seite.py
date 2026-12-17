@@ -2,6 +2,7 @@
 import copy
 from html import escape as e
 from .ansicht import rahmen, feld, haken, auswahl, csrf, meldung
+import einstellungen as _E
 
 
 def _zahl(text, standard):
@@ -15,7 +16,7 @@ def _liste(text):
     return [t.strip() for t in str(text or '').replace('\n', ',').split(',') if t.strip()]
 
 
-def seite(nutzer, csrf_token, E, L, modelle, m=None, tests=None):
+def seite(nutzer, csrf_token, E, L, modelle, m=None, tests=None, schluessel_da=False):
     c = csrf(csrf_token)
     fehler_l = L.get('fehler')
     pfade = L.get('speicherpfade', [])
@@ -26,17 +27,29 @@ def seite(nutzer, csrf_token, E, L, modelle, m=None, tests=None):
         teile.append(''.join(f'<div class="meldung {"ok" if ok else "fehler"}" role="status">{e(n)}: {e(t)}</div>' for n, ok, t in tests))
     ki = E['ki']
     if modelle[0]:
-        opts = [(x, x) for x in modelle[0]] + ([] if ki['modell'] in modelle[0] else [(ki['modell'], ki['modell'] + ' (nicht installiert)')])
+        opts = [(x, x + (' (Cloud)' if _E.ist_cloud_modell(x) else '')) for x in modelle[0]] + \
+               ([] if ki['modell'] in modelle[0] else [(ki['modell'], ki['modell'] + ' (nicht vorhanden)')])
         modell = auswahl('Modell', 'ki_modell', opts, ki['modell'], 'Empfohlen: ein Modell mit gutem Deutsch, z. B. qwen3:14b.')
     else:
         modell = feld('Modell', 'ki_modell', ki['modell'], 'text', f'Modellliste nicht abrufbar: {modelle[1] or "keine Modelle"}', required=True)
     teile.append(f'''<form method="post" action="/einstellungen">{c}
 <fieldset><legend>KI (Ollama)</legend>
-<p class="hilfe">Die Dokumenttexte gehen an diesen Server. Für vertrauliche Unterlagen einen lokalen Ollama-Rechner verwenden.</p>
-{feld('Adresse', 'ki_url', ki['url'], 'url', 'z. B. http://192.168.1.20:11434', required=True)}
+{auswahl('Anbieter', 'ki_anbieter', [('ollama', 'Eigener Ollama-Server (empfohlen)'), ('ollama_cloud', 'Ollama Cloud direkt (ollama.com, API-Schlüssel)')], ki['anbieter'],
+  'Nach einem Wechsel speichern – danach erscheint die passende Modellliste.')}
+{feld('Adresse des eigenen Ollama-Servers', 'ki_url', ki['url'], 'url', 'Nur für „Eigener Ollama-Server“, z. B. http://192.168.1.20:11434')}
+{feld('API-Schlüssel für Ollama Cloud', 'ki_schluessel', '', 'password',
+  'hinterlegt – zum Ändern neu eingeben' if schluessel_da else 'Nur für „Ollama Cloud direkt“. Erstellen unter ollama.com → Settings → API keys.', autocomplete='off')}
+{haken('Hinterlegten API-Schlüssel löschen', 'ki_schluessel_loeschen', False) if schluessel_da else ''}
 {modell}
 <div class="raster2">{feld('Kontextlänge (Token)', 'ki_kontext', ki['kontext'], 'number', min=2048, max=131072)}
 {feld('Zeitlimit je Dokument (Sekunden)', 'ki_zeitlimit', ki['zeitlimit_sekunden'], 'number', min=30, max=1800)}</div>
+<div class="meldung {'warn' if _E.ki_extern(ki) else 'ok'}"><b>Datenschutz:</b> {'Mit der aktuellen Einstellung gehen die Texte deiner Dokumente an einen Rechner außerhalb deines Netzes.' if _E.ki_extern(ki) else 'Die Dokumenttexte bleiben in deinem Netz.'}
+Bei Ollama Cloud (Anbieter „Ollama Cloud direkt“ oder Modelle mit „-cloud“/„:cloud“ auf dem eigenen Server) und bei einer
+Server-Adresse außerhalb des eigenen Netzes verlassen die Texte deiner Dokumente – oft Kontoauszüge, Gehalts-, Steuer- und
+Gesundheitsunterlagen – dein Netz. Ollama gibt an, Eingaben nicht zu speichern; überprüfen kannst du das nicht. Für
+vertrauliche Unterlagen einen eigenen Ollama-Rechner verwenden.</div>
+{haken('Ich bin einverstanden, dass Dokumenttexte an einen KI-Dienst außerhalb meines Netzes gehen', 'ki_cloud_erlaubt', ki.get('cloud_erlaubt', False),
+  'Ohne dieses Häkchen lässt sich eine Cloud- oder externe Einstellung nicht speichern, und der Sortierer arbeitet nicht damit.')}
 {feld('Eigene Anweisungen an die KI', 'ki_eigene', ki['eigene_anweisungen'], 'textarea',
   'Freitext, wird an jede Anfrage angehängt, z. B. „Rechnungen von Amazon immer Kategorie Belege“. Leer lassen, wenn nicht gebraucht.', maxlength=4000)}
 </fieldset>
@@ -131,7 +144,8 @@ def aus_formular(E, f):
     """f: parse_qs-Ergebnis (Listen). -> neues Einstellungs-Objekt."""
     g = lambda k, s='': (f.get(k) or [s])[0]
     n = copy.deepcopy(E)
-    n['ki'].update(url=g('ki_url').strip().rstrip('/'), modell=g('ki_modell').strip(),
+    n['ki'].update(anbieter=g('ki_anbieter', 'ollama'), cloud_erlaubt=g('ki_cloud_erlaubt') == '1',
+                   url=g('ki_url').strip().rstrip('/'), modell=g('ki_modell').strip(),
                    kontext=_zahl(g('ki_kontext'), 8192), zeitlimit_sekunden=_zahl(g('ki_zeitlimit'), 300),
                    eigene_anweisungen=g('ki_eigene').strip()[:4000])
     n['zeitplan'].update(intervall_minuten=_zahl(g('zp_intervall'), 30), limit_posteingang=_zahl(g('zp_posteingang'), 120),

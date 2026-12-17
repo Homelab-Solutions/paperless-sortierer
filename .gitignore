@@ -4,3 +4,6 @@
 .git
 data/
 __pycache__/
+
+privat/
+*.pyc

@@ -1,8 +1,12 @@
 # Paperless-Sortierer
 
 Sortiert Dokumente in Paperless-ngx vor: Kategorie (Custom Field), Titel, Person (Speicherpfad), fehlende Korrespondenten.
-Die KI läuft **nur lokal** über Ollama (Dokumente sind vertraulich). Sichere Dokumente werden abgeschlossen
-(`#unsortiert` entfernt, `#ki-zugeordnet` gesetzt), unsichere bekommen `#prüfen` und eine Notiz.
+Die KI läuft über Ollama – empfohlen auf einem eigenen Rechner, weil die Dokumente vertraulich sind; Ollama Cloud nur mit
+ausdrücklichem Einverständnis. Sichere Dokumente werden abgeschlossen (Posteingangs-Tag entfernt, `#ki-zugeordnet` gesetzt),
+unsichere bekommen `#prüfen` und eine Notiz.
+
+**Einrichtung in Paperless (Benutzer, Rechte, Token, Posteingang, Kategorie, Personen):**
+[docs/paperless-einrichtung.md](docs/paperless-einrichtung.md)
 
 ![Startansicht](docs/screenshots/01-startseite.png)
 
@@ -15,8 +19,11 @@ Die Bilder zeigen eine Demo-Instanz mit erfundenen Daten.
 - [`03-korrespondenten.png`](docs/screenshots/03-korrespondenten.png): Zuletzt angelegte Korrespondenten mit der Nummer des auslösenden Dokuments.
 
 ## Betrieb (AppFactory-Projekt, Port 3014)
-- Container `paperless-sortierer_app`; Weboberfläche `http://<host>:3014/`. Erstes Admin-Konto beim ersten Start aus
-  `ADMIN_EMAIL` (sonst Anmeldename `admin`) und `INITIAL_PASSWORD` (mind. 10 Zeichen); danach unter „Mein Konto“ ändern.
+- Container `paperless-sortierer_app`; Weboberfläche `http://<host>:3014/`.
+- **Erste Anmeldung:** Benutzer `admin`, Passwort `admin` (änderbar über `ADMIN_USER`/`ADMIN_PASSWORD` vor dem ersten Start).
+  Danach muss sofort ein eigenes Passwort gesetzt werden; vorher ist nichts anderes möglich. Die Anmeldeseite zeigt den
+  Zugang, solange er gilt. **Sicherheitshinweis:** Bis zur ersten Anmeldung kann jeder mit Zugriff auf die Seite das Konto
+  übernehmen – gleich nach der Installation anmelden oder vorher `ADMIN_PASSWORD` setzen, und die App vorher nicht ins Internet freigeben.
 - Zeitplan im Container (Takt aus den Einstellungen), nie zwei Läufe gleichzeitig, Zeitlimit = Intervall − 1 min.
   Erster Lauf 2 min nach dem Start. Status: „Jetzt starten“, „Pausieren/Fortsetzen“, Live-Protokoll (alle 2 s).
 - Ist der Ollama-Rechner aus, endet ein Lauf sofort; der nächste macht weiter.
@@ -37,8 +44,19 @@ Die Bilder zeigen eine Demo-Instanz mit erfundenen Daten.
   (`passwort`, `admin-anlegen`, `2fa-aus`, `entsperren`, `einmal`, `anmeldung-normal`, `liste`).
 - Hinter einem HTTPS-Proxy `VERTRAUTER_PROXY` (und ggf. `HTTPS=true`) setzen, damit Adressen und `Secure`-Cookies stimmen.
 
+## KI
+- **Eigener Ollama-Server (empfohlen):** Adresse im eigenen Netz, z. B. `http://192.168.1.20:11434`. Die Dokumenttexte bleiben im Netz.
+- **Ollama Cloud direkt:** `https://ollama.com` mit API-Schlüssel (ollama.com → Settings → API keys), wird verschlüsselt gespeichert
+  (alternativ `OLLAMA_API_KEY` in der Umgebung). Cloud-Modelle lassen sich auch über den eigenen Server nutzen
+  (Namen mit `-cloud`/`:cloud`, dort `ollama signin`).
+- **Datenschutz:** Bei Ollama Cloud oder einer Server-Adresse außerhalb des eigenen Netzes gehen Dokumenttexte (Kontoauszüge,
+  Gehalts-, Gesundheitsunterlagen) an fremde Rechner. Das lässt sich nur mit ausdrücklichem Einverständnis speichern; ohne
+  bricht der Sortierer den Lauf ab. Ollama gibt an, Eingaben nicht zu speichern (Zero Data Retention), prüfen lässt sich das nicht.
+- Cloud-Modelle unterstützen laut Ollama keine strukturierten Ausgaben. Der Sortierer schickt das Schema deshalb als Anweisung
+  mit und prüft jede Antwort (Felder, Typen, erlaubte Werte); passt sie nicht, gilt das Dokument als Fehler und kommt im nächsten Lauf erneut dran.
+
 ## Konfiguration
-- Zugangsdaten in `.env` (Vorlage `.env.example`): `PAPERLESS_URL`, `PAPERLESS_TOKEN`, `ADMIN_EMAIL`, `INITIAL_PASSWORD`, `SCHLUESSEL`.
+- Zugangsdaten in `.env` (Vorlage `.env.example`): `PAPERLESS_URL`, `PAPERLESS_TOKEN`, optional `ADMIN_USER`, `ADMIN_PASSWORD`, `SCHLUESSEL`.
   Nach einer Token-Änderung: `.env` anpassen, dann `docker compose up -d`.
 - Alle Regeln über „Einstellungen“ in der Weboberfläche (Auswahllisten aus Paperless), gespeichert in `data/einstellungen.json` (Aufbau und Standardwerte: `sortierer/einstellungen.py`):
   KI (Adresse, Modell, eigene Anweisungen), Zeitplan, Tags, erlaubte Aktionen (Titel, Kategorie, Person,
@@ -64,7 +82,7 @@ Korrespondenten und Notizen bleiben bestehen.
 Image: `ghcr.io/homelab-solutions/paperless-sortierer` (linux/amd64). Unraid-Vorlage: `templates/paperless-sortierer.xml`.
 Weboberfläche auf Port 3014, Daten unter `/app/data` (PUID/PGID, Standard 99:100).
 
-Pflicht beim ersten Start: `PAPERLESS_URL`, `PAPERLESS_TOKEN`, `ADMIN_EMAIL`, `INITIAL_PASSWORD` (mind. 10 Zeichen).
+Pflicht: `PAPERLESS_URL`, `PAPERLESS_TOKEN`. Erste Anmeldung mit `admin`/`admin` (oder `ADMIN_USER`/`ADMIN_PASSWORD`), danach eigenes Passwort.
 
 Update: neues Image ziehen und den Container neu erstellen. Sicherung: den Datenordner kopieren.
 Zurück auf eine frühere Version: den entsprechenden Versions-Tag verwenden.
