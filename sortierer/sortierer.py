@@ -47,10 +47,10 @@ ap.add_argument('--nur', default='', help='Kommagetrennte IDs (nur zum Testen)')
 ARG = ap.parse_args()
 NUR = {int(i) for i in ARG.nur.split(',') if i}
 
-# Zugangsdaten nur aus der Umgebung (Container: .env des Projekts)
+# Zugangsdaten aus der Umgebung: die Weboberfläche setzt sie aus Einstellungen → Paperless-Verbindung, sonst .env/Vorlage
 env = os.environ
 if not env.get('PAPERLESS_URL') or not env.get('PAPERLESS_TOKEN'):
-    sys.exit('PAPERLESS_URL und PAPERLESS_TOKEN müssen gesetzt sein (.env)')
+    sys.exit('Paperless-Adresse oder -Token fehlt (Einstellungen → Paperless-Verbindung)')
 BASE = env['PAPERLESS_URL'].rstrip('/')
 HDR = {'Authorization': 'Token ' + env['PAPERLESS_TOKEN'], 'Accept': 'application/json',
        'Content-Type': 'application/json'}
@@ -94,7 +94,8 @@ def tag_id(name):
     for t in tags:
         if t['name'] == name: return t['id']
     if ARG.trocken: return -1
-    t = api('POST', '/api/tags/', {'name': name, 'matching_algorithm': 0, 'is_inbox_tag': False,
+    # owner=None: ohne Besitzer anlegen, sonst sehen andere Paperless-Benutzer den Eintrag nur als „Privat“
+    t = api('POST', '/api/tags/', {'name': name, 'matching_algorithm': 0, 'is_inbox_tag': False, 'owner': None,
                                    'color': '#f0ad4e' if name == TAG_PRUEFEN else '#5bc0de'})
     tags.append(t); log(f'Tag angelegt: {name} (Zuweisung: keine)')
     return t['id']
@@ -289,7 +290,8 @@ def korr_anlegen(name, did):
     if ARG.trocken:
         neu = -len(KORR) - 1; log(f'TROCKEN: würde Korrespondent anlegen: {name}')
     else:
-        neu = api('POST', '/api/correspondents/', {'name': name, 'matching_algorithm': 6, 'is_insensitive': True})['id']
+        neu = api('POST', '/api/correspondents/', {'name': name, 'matching_algorithm': 6, 'is_insensitive': True,
+                                                  'owner': None})['id']  # ohne Besitzer, für alle sichtbar
         with open(os.path.join(os.path.dirname(PROTOKOLL), 'korrespondenten_angelegt.jsonl'), 'a') as f:
             f.write(json.dumps({'zeit': datetime.now().isoformat(timespec='seconds'), 'id': neu, 'name': name,
                                 'dokument': did}, ensure_ascii=False) + '\n')

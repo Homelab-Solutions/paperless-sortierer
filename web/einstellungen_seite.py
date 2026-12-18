@@ -16,7 +16,7 @@ def _liste(text):
     return [t.strip() for t in str(text or '').replace('\n', ',').split(',') if t.strip()]
 
 
-def seite(nutzer, csrf_token, E, L, modelle, m=None, tests=None, schluessel_da=False):
+def seite(nutzer, csrf_token, E, L, modelle, m=None, tests=None, schluessel_da=False, paperless=None):
     c = csrf(csrf_token)
     fehler_l = L.get('fehler')
     pfade = L.get('speicherpfade', [])
@@ -25,6 +25,7 @@ def seite(nutzer, csrf_token, E, L, modelle, m=None, tests=None, schluessel_da=F
         teile.append(meldung(('warn', f'Paperless-Listen nicht abrufbar ({fehler_l}). IDs können trotzdem eingegeben werden.')))
     if tests:
         teile.append(''.join(f'<div class="meldung {"ok" if ok else "fehler"}" role="status">{e(n)}: {e(t)}</div>' for n, ok, t in tests))
+    teile.append(_paperless(c, paperless or {'url': '', 'herkunft': 'fehlt', 'benutzer': ''}))
     ki = E['ki']
     if modelle[0]:
         opts = [(x, x + (' (Cloud)' if _E.ist_cloud_modell(x) else '')) for x in modelle[0]] + \
@@ -89,6 +90,31 @@ vertrauliche Unterlagen einen eigenen Ollama-Rechner verwenden.</div>
 <div class="aktionen"><button>Speichern</button><small>Änderungen gelten ab dem nächsten Lauf.</small></div></form>
 <form method="post" action="/einstellungen/test">{c}<div class="aktionen"><button class="zweit">Verbindungen testen (Paperless und KI)</button></div></form>''')
     return rahmen('Einstellungen', ''.join(teile), nutzer, csrf_token, '/einstellungen')
+
+
+
+def _paperless(c, p):
+    stand = {'einstellungen': 'Token hinterlegt' + (f' (Benutzer „{p["benutzer"]}“)' if p.get('benutzer') else ''),
+             'env': 'Token kommt aus PAPERLESS_TOKEN (Container-Variable)', 'fehlt': 'noch kein Token'}[p['herkunft']]
+    return f"""<fieldset><legend>Paperless-Verbindung</legend>
+<p class="hilfe">Stand: {e(stand)}. Einfachster Weg: unten „Benutzer automatisch anlegen“. Die Admin-Daten werden nur dafür benutzt und nicht gespeichert.</p>
+<form method="post" action="/einstellungen/paperless">{c}
+{feld('Adresse von Paperless', 'pl_url', p['url'], 'url', 'z. B. http://192.168.1.10:8000', id='f-pl_url')}
+{feld('API-Token (von Hand)', 'pl_token', '', 'password', 'hinterlegt – zum Ändern neu eingeben' if p['herkunft'] != 'fehlt' else 'Nur nötig, wenn du den Benutzer selbst angelegt hast (Paperless → Mein Profil).', autocomplete='off')}
+{haken('Hinterlegtes Token löschen', 'pl_token_loeschen', False) if p['herkunft'] == 'einstellungen' else ''}
+<div class="aktionen"><button class="zweit">Verbindung speichern und testen</button></div></form>
+<details{' open' if p['herkunft'] == 'fehlt' else ''}><summary>Benutzer für den Sortierer in Paperless automatisch anlegen</summary>
+<form method="post" action="/einstellungen/paperless-benutzer">{c}
+<p class="hilfe">Legt einen eigenen Paperless-Benutzer (kein Admin) mit genau den Rechten an, die der Sortierer braucht: Dokumente ansehen und ändern;
+Tags und Korrespondenten ansehen und anlegen; Dokumenttypen, Speicherpfade und benutzerdefinierte Felder ansehen; Notizen ansehen, anlegen und löschen.
+Er bekommt ein Zufallspasswort, das niemand kennen muss; gespeichert wird nur sein Token (verschlüsselt).</p>
+{feld('Adresse von Paperless', 'pl_url', p['url'], 'url', id='f-pl_url2', required=True)}
+{feld('Paperless-Admin: Benutzername', 'pl_admin', '', 'text', autocomplete='off')}
+{feld('Paperless-Admin: Passwort', 'pl_admin_passwort', '', 'password', autocomplete='off')}
+{feld('Name des Sortierer-Benutzers', 'pl_name', p.get('benutzer') or 'sortierer', 'text', 'Buchstaben, Ziffern und . @ + - _')}
+{haken('Vorhandenen Benutzer dieses Namens übernehmen', 'pl_uebernehmen', False, 'Setzt bei einem schon vorhandenen Benutzer ein neues Zufallspasswort und genau die Mindestrechte (weitere Rechte werden entfernt, Admin-Status aus). Superuser werden nie übernommen.')}
+<div class="aktionen"><button>Benutzer anlegen und verbinden</button></div></form></details>
+</fieldset>"""
 
 
 def _kategorie(E, L):

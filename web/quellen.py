@@ -28,6 +28,8 @@ def paperless_listen(neu=False):
     """{tags, speicherpfade, felder (nur Auswahl), typen, korrespondenten} oder {'fehler': ...}."""
     if not neu and 'paperless' in _cache and _cache['paperless'][0] > time.time() - 60:
         return _cache['paperless'][1]
+    if not os.environ.get('PAPERLESS_URL') or not os.environ.get('PAPERLESS_TOKEN'):
+        return {'fehler': 'noch keine Verbindung eingerichtet'}
     try:
         felder = _alle('custom_fields')
         erg = {'tags': sorted(((t['id'], t['name']) for t in _alle('tags')), key=lambda x: x[1].lower()),
@@ -45,7 +47,7 @@ def paperless_listen(neu=False):
 def paperless_test():
     basis = os.environ.get('PAPERLESS_URL', '').rstrip('/')
     if not basis or not os.environ.get('PAPERLESS_TOKEN'):
-        return False, 'PAPERLESS_URL oder PAPERLESS_TOKEN fehlt in der .env'
+        return False, 'Adresse oder Token fehlt (Einstellungen → Paperless-Verbindung)'
     try:
         d = _hole(f'{basis}/api/documents/?page_size=1&fields=id', paperless_kopf())
         return True, f"verbunden, {d.get('count', '?')} Dokumente sichtbar"

@@ -4,9 +4,26 @@ Aufruf: rueckgaengig.py <id> [<id> ...]   oder   rueckgaengig.py --alle
 Notizen des Sortierers bleiben stehen (bei Bedarf in Paperless löschen)."""
 import json, os, sys, urllib.request
 ORDNER = os.environ.get('DATEN_DIR') or os.path.dirname(os.path.abspath(__file__))
-env = os.environ   # Zugangsdaten aus der .env (Container)
-BASE = env['PAPERLESS_URL'].rstrip('/')
-HDR = {'Authorization': 'Token ' + env['PAPERLESS_TOKEN'], 'Content-Type': 'application/json', 'Accept': 'application/json'}
+env = os.environ
+
+
+def zugang():
+    """Wie die Weboberfläche: Einstellungen → Paperless-Verbindung (data/konten.db), sonst PAPERLESS_URL/PAPERLESS_TOKEN."""
+    url, zugangswert = env.get('PAPERLESS_URL', ''), env.get('PAPERLESS_TOKEN', '')
+    db = os.path.join(ORDNER, 'konten.db')
+    if os.path.exists(db):
+        sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        from web import speicher, schutz
+        speicher.oeffne(db)
+        schutz.lade_schluessel(env.get('SCHLUESSEL', ''), os.path.join(ORDNER, '.schluessel'))
+        url = speicher.option('paperless_url') or url
+        if speicher.option('paperless_token'): zugangswert = schutz.entschluessele(speicher.option('paperless_token'), 'paperless')
+    if not url or not zugangswert: sys.exit('Paperless-Adresse oder -Token fehlt (Einstellungen → Paperless-Verbindung)')
+    return url.rstrip('/'), zugangswert
+
+
+BASE, _ZUGANG = zugang()
+HDR = {'Authorization': 'Token ' + _ZUGANG, 'Content-Type': 'application/json', 'Accept': 'application/json'}
 erste, pfad, korr = {}, {}, {}
 for z in open(os.path.join(ORDNER, 'aenderungen.jsonl')):
     e = json.loads(z)

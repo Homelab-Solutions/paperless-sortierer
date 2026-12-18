@@ -15,7 +15,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HIER, 'sortierer'))
 sys.path.insert(0, HIER)
 import einstellungen
-from web import speicher, schutz, mail, quellen, ansicht, einstellungen_seite
+from web import speicher, schutz, mail, quellen, ansicht, einstellungen_seite, paperless_konto, bericht, berichte_seite
 
 DATEN = os.environ.get('DATEN_DIR', os.path.join(HIER, 'data'))
 os.environ['DATEN_DIR'] = DATEN
@@ -35,6 +35,26 @@ def zeitplan_werte():
 
 
 INTERVALL = zeitplan_werte()[0]
+ENV_PAPERLESS = (os.environ.get('PAPERLESS_URL', ''), os.environ.get('PAPERLESS_TOKEN', ''))   # Rückfall aus .env/Vorlage
+
+
+def paperless_zugang():
+    """(Adresse, Token, Herkunft): aus den Einstellungen (Token verschlüsselt), sonst aus PAPERLESS_URL/PAPERLESS_TOKEN."""
+    url, token, herkunft = speicher.option('paperless_url') or ENV_PAPERLESS[0], '', 'env'
+    v = speicher.option('paperless_token')
+    if v:
+        try: token, herkunft = schutz.entschluessele(v, 'paperless'), 'einstellungen'
+        except Exception: token = ''
+    return url, token or ENV_PAPERLESS[1], (herkunft if token else ('env' if ENV_PAPERLESS[1] else 'fehlt'))
+
+
+def wende_paperless_an():
+    """Setzt die Umgebung, die Sortierer, Rückgängig und die Auswahllisten lesen."""
+    url, token, _ = paperless_zugang()
+    for k, w in (('PAPERLESS_URL', url), ('PAPERLESS_TOKEN', token)):
+        if w: os.environ[k] = w
+        else: os.environ.pop(k, None)
+    quellen._cache.clear()
 
 zustand = {'laeuft': False, 'letzter_start': None, 'letztes_ende': None, 'letzter_code': None,
            'naechster': datetime.now() + timedelta(seconds=STARTVERZOEGERUNG)}
@@ -164,6 +184,7 @@ def starte_konten():
     if e:
         print(f'Erstzugang: Benutzer „{e}“, Passwort „admin“ – sofort anmelden und ein eigenes Passwort setzen. '
               'Bis dahin kann jeder mit Zugriff auf diese Seite das Konto übernehmen.', flush=True)
+    wende_paperless_an()
 
 
 def erstzugang():
@@ -197,7 +218,7 @@ def status_daten():
     else: st, kl = f"wartet, nächster Lauf {zeit(zustand['naechster'])}", 'grau'
     hinweis = None
     if not os.environ.get('PAPERLESS_TOKEN') or not os.environ.get('PAPERLESS_URL'):
-        hinweis = ('warn', 'PAPERLESS_URL/PAPERLESS_TOKEN fehlen in der .env – der Sortierer kann nicht arbeiten.')
+        hinweis = ('warn', 'Keine Verbindung zu Paperless eingerichtet – unter Einstellungen → Paperless-Verbindung eintragen.')
     return {'status': st, 'klasse': kl, 'laeuft': zustand['laeuft'], 'pausiert': pausiert(), 'zp': zeitplan_werte(),
             'letzter': zeit(zustand['letzter_start']), 'geprueft': len(z.get('geprueft', [])), 'angelegt': angelegt,
             'fehlgeschlagen': sum(1 for v in z.get('fehler', {}).values() if v >= 3),
@@ -239,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
         if max_age is not None: c += f'; Max-Age={int(max_age)}'
         return c
 
-    def antwort(self, code, text, typ='text/html; charset=utf-8', extra=None, cookies=()):
+    def antwort(self, code, text, typ='text/html; charset=utf-8', extra=None, cookies=(), csp=None):
         daten = text.encode() if isinstance(text, str) else text
         self.send_response(code)
         self.send_header('Content-Type', typ)
@@ -248,8 +269,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'same-origin')
         self.send_header('X-Frame-Options', 'DENY')
-        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
-                         "img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header('Content-Security-Policy', csp or ("default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+                         "img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"))
         for k, v in (extra or {}).items(): self.send_header(k, v)
         for c in cookies: self.send_header('Set-Cookie', c)
         self.end_headers()
@@ -363,6 +384,15 @@ class Handler(BaseHTTPRequestHandler):
         if p == '/admin/sicherheit': return self.s_sicherheit(n)
         if p == '/admin/mail':
             return self.antwort(200, ansicht.mail_seite(n, n['csrf'], speicher.option('smtp'), mail.ANBIETER, pruef=_pruefung_smtp.pop(n['id'], None)))
+        if p == '/admin/berichte': return self.s_berichte(n)
+        m_b = re.fullmatch(r'/admin/berichte/([0-9a-f]{8})/vorschau', p)
+        if m_b:
+            b = finde_bericht(m_b.group(1))
+            if not b: return self.antwort(404, 'Bericht nicht gefunden', 'text/plain; charset=utf-8')
+            jetzt = datetime.now()
+            _, html, _ = bericht.baue(b, bericht.sammle(b, *bericht.zeitraum(b, jetzt)), basis_adresse(self))
+            # Mail-HTML nutzt Inline-Stile; keine Skripte, keine fremden Quellen
+            return self.antwort(200, html, csp="default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'; base-uri 'none'")
         if p == '/admin/protokoll':
             return self.antwort(200, ansicht.protokoll(n, n['csrf'], speicher.sql('SELECT * FROM audit ORDER BY id DESC LIMIT 300')))
         self.antwort(404, 'nicht gefunden', 'text/plain; charset=utf-8')
@@ -417,8 +447,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.umleiten('/')
         if p == '/einstellungen': return self.p_einstellungen(n, f)
         if p == '/einstellungen/test': return self.p_einstellungen_test(n)
+        if p == '/einstellungen/paperless': return self.p_paperless(n, g)
+        if p == '/einstellungen/paperless-benutzer': return self.p_paperless_benutzer(n, g)
         if p == '/admin/sicherheit': return self.p_sicherheit(n, f, g)
         if p.startswith('/admin/mail'): return self.p_mail(n, p, f, g)
+        if p.startswith('/admin/berichte'): return self.p_berichte(n, p, f, g)
         if p.startswith('/admin/benutzer'): return self.p_benutzer(n, p, g)
         self.antwort(404, 'nicht gefunden', 'text/plain; charset=utf-8')
 
@@ -765,6 +798,46 @@ class Handler(BaseHTTPRequestHandler):
         quellen.paperless_listen(neu=True)
         return self.s_einstellungen(n, tests=[('Paperless', ok_p, t_p), ('KI (Ollama)', ok_k, t_k)])
 
+    def p_paperless(self, n, g):
+        url, zugangswert, loeschen = g('pl_url').strip().rstrip('/'), g('pl_token').strip(), g('pl_token_loeschen') == '1'
+        if url and not re.match(r'^https?://[^\s/?#]+(/[^\s?#]*)?$', url):
+            return self.s_einstellungen(n, ('fehler', 'Die Paperless-Adresse muss mit http:// oder https:// beginnen.'))
+        if len(zugangswert) > 200 or any(c.isspace() for c in zugangswert):
+            return self.s_einstellungen(n, ('fehler', 'Das Token ist ungültig.'))
+        geaendert = []
+        if url != speicher.option('paperless_url'): speicher.setze_option('paperless_url', url); geaendert.append('Adresse')
+        if zugangswert: speicher.setze_option('paperless_token', schutz.verschluessele(zugangswert, 'paperless')); geaendert.append('Token (neu)')
+        elif loeschen: speicher.setze_option('paperless_token', ''); geaendert.append('Token (gelöscht)')
+        wende_paperless_an()
+        self.audit('Paperless-Verbindung geändert', n['email'], ', '.join(geaendert) or 'keine Änderung')
+        ok, t = quellen.paperless_test()
+        return self.s_einstellungen(n, ('ok' if ok else 'warn', ('Gespeichert. ' if geaendert else '') + 'Test: ' + t))
+
+    def p_paperless_benutzer(self, n, g):
+        url = (g('pl_url').strip() or paperless_zugang()[0]).rstrip('/')
+        admin, pw, name = g('pl_admin').strip(), g('pl_admin_passwort'), g('pl_name').strip() or 'sortierer'
+        if not re.match(r'^https?://[^\s/?#]+(/[^\s?#]*)?$', url):
+            return self.s_einstellungen(n, ('fehler', 'Zuerst die Paperless-Adresse eintragen (http:// oder https://).'))
+        if not admin or not pw: return self.s_einstellungen(n, ('fehler', 'Admin-Benutzer und -Passwort von Paperless eintragen.'))
+        if schutz.zu_oft('pl-einrichtung', 10, 3600):
+            return self.s_einstellungen(n, ('fehler', 'Zu viele Versuche – bitte in einer Stunde erneut.'))
+        try:
+            erg = paperless_konto.einrichten(url, admin, pw, name, g('pl_uebernehmen') == '1')
+        except paperless_konto.EinrichtungsFehler as ex:
+            self.audit('Paperless-Benutzer einrichten fehlgeschlagen', n['email'], str(ex)[:200])
+            return self.s_einstellungen(n, ('fehler', str(ex)))
+        speicher.setze_option('paperless_url', url)
+        speicher.setze_option('paperless_token', schutz.verschluessele(erg['token'], 'paperless'))
+        speicher.setze_option('paperless_benutzer', erg['name'])
+        wende_paperless_an()
+        self.audit('Paperless-Benutzer eingerichtet', n['email'], f"{erg['name']} ({'neu' if erg['neu'] else 'übernommen'}), Mindestrechte")
+        text = (f"Benutzer „{erg['name']}“ in Paperless {'angelegt' if erg['neu'] else 'übernommen'}, Mindestrechte gesetzt, "
+                f"Token gespeichert. Er sieht {erg['sichtbar']} Dokumente")
+        if erg['gesamt'] is not None and erg['sichtbar'] != erg['gesamt']:
+            return self.s_einstellungen(n, ('warn', text + f" von {erg['gesamt']}. Die übrigen gehören anderen Benutzern – "
+                                                   'freigeben wie in der Anleitung (Abschnitt 3) beschrieben.'))
+        return self.s_einstellungen(n, ('ok', text + '.'))
+
     # ---------- Admin: Sicherheit ----------
     def s_sicherheit(self, n, m=None):
         o = {k: speicher.option(k) for k in speicher.OPTIONEN_STANDARD}
@@ -835,6 +908,61 @@ class Handler(BaseHTTPRequestHandler):
                 m = ('fehler', 'Senden fehlgeschlagen: ' + mail.fehlertext(ex))
             return self.antwort(200, ansicht.mail_seite(n, n['csrf'], speicher.option('smtp'), mail.ANBIETER, m))
         self.antwort(404, 'nicht gefunden', 'text/plain; charset=utf-8')
+
+    # ---------- Admin: Berichte ----------
+    def s_berichte(self, n, m=None, code=200):
+        return self.antwort(code, berichte_seite.seite(n, n['csrf'], speicher.option('berichte'), mail.eingerichtet(), admin_adressen(), m))
+
+    def p_berichte(self, n, p, f, g):
+        if p == '/admin/berichte/neu':
+            with _berichte_sperre:
+                liste = speicher.option('berichte')
+                if len(liste) >= bericht.MAX_BERICHTE: return self.s_berichte(n, 'Höchstens 10 Berichte.', 400)
+                b = bericht.neu(g('vorlage'))
+                liste.append(b); speicher.setze_option('berichte', liste)
+            self.audit('Bericht angelegt', n['email'], b['name'])
+            return self.s_berichte(n, ('ok', f"Bericht „{b['name']}“ angelegt und eingeschaltet ({bericht.beschreibe(b)})."))
+        m_b = re.fullmatch(r'/admin/berichte/([0-9a-f]{8})/(speichern|senden|loeschen)', p)
+        if not m_b or not finde_bericht(m_b.group(1)): return self.antwort(404, 'Bericht nicht gefunden', 'text/plain; charset=utf-8')
+        bid, aktion = m_b.groups()
+        if aktion == 'loeschen':
+            with _berichte_sperre:
+                liste = speicher.option('berichte'); alt = next(x for x in liste if x['id'] == bid)
+                speicher.setze_option('berichte', [x for x in liste if x['id'] != bid])
+            self.audit('Bericht gelöscht', n['email'], alt.get('name', ''))
+            return self.s_berichte(n, ('ok', 'Bericht gelöscht.'))
+        if aktion == 'senden':
+            if schutz.zu_oft('bericht:' + str(n['id']), 10, 3600): return self.s_berichte(n, 'Zu viele Versuche – bitte später.', 429)
+            ok, text = sende_bericht(finde_bericht(bid), datetime.now(), planmaessig=False)
+            self.audit('Bericht gesendet' if ok else 'Bericht fehlgeschlagen', n['email'], text)
+            return self.s_berichte(n, ('ok' if ok else 'fehler', text))
+        # speichern
+        name = g('name').strip()[:60]
+        rhythmus, uhrzeit = g('rhythmus'), g('uhrzeit').strip()
+        empf = [x.strip() for x in g('empfaenger').replace(';', ',').split(',') if x.strip()]
+        falsch = [x for x in empf if not EMAIL_RE.match(x)]
+        if not name: return self.s_berichte(n, 'Bitte einen Namen angeben.', 400)
+        if rhythmus not in dict(bericht.RHYTHMEN): return self.s_berichte(n, 'Unbekannter Rhythmus.', 400)
+        if not bericht.UHR_RE.match(uhrzeit): return self.s_berichte(n, 'Uhrzeit bitte als HH:MM.', 400)
+        if falsch: return self.s_berichte(n, 'Ungültige Empfänger: ' + ', '.join(falsch[:5]), 400)
+        if len(empf) > 20: return self.s_berichte(n, 'Höchstens 20 Empfänger.', 400)
+        wt = g('wochentag'); mt = g('monatstag')
+        inhalte = [k for k, _ in bericht.INHALTE if g('inhalt_' + k) == '1']
+        if not inhalte: return self.s_berichte(n, 'Bitte mindestens einen Inhalt wählen.', 400)
+        with _berichte_sperre:
+            liste = speicher.option('berichte')
+            for b in liste:
+                if b['id'] != bid: continue
+                war_aktiv = b.get('aktiv')
+                b.update(name=name, aktiv=g('aktiv') == '1', rhythmus=rhythmus, uhrzeit=uhrzeit, empfaenger=empf,
+                         wochentag=int(wt) if wt.isdigit() and int(wt) < 7 else 0,
+                         monatstag=min(28, max(1, int(mt))) if mt.isdigit() else 1, inhalte=inhalte,
+                         mit_titeln=g('mit_titeln') == '1', nur_bei_aufgaben=g('nur_bei_aufgaben') == '1')
+                if b['aktiv'] and not war_aktiv:     # beim Einschalten nicht sofort einen alten Termin nachholen
+                    b['letzter_versand'] = datetime.now().isoformat(timespec='seconds')
+            speicher.setze_option('berichte', liste)
+        self.audit('Bericht geändert', n['email'], f'{name}: {rhythmus} {uhrzeit}, {len(empf)} Empfänger')
+        return self.s_berichte(n, ('ok', f'„{name}“ gespeichert.'))
 
     # ---------- Admin: Benutzer ----------
     def s_benutzer(self, n, m=None, einmal=None):
@@ -932,8 +1060,63 @@ def ki_modelle(E):
 
 
 def ansicht_einstellungen(n, E, m, tests):
+    url, _, herkunft = paperless_zugang()
     return einstellungen_seite.seite(n, n['csrf'], E, quellen.paperless_listen(), ki_modelle(E), m, tests,
-                                     schluessel_da=bool(ki_schluessel()))
+                                     schluessel_da=bool(ki_schluessel()),
+                                     paperless={'url': url, 'herkunft': herkunft, 'benutzer': speicher.option('paperless_benutzer')})
+
+
+# ---------- Berichte per E-Mail ----------
+_berichte_sperre = threading.Lock()
+
+
+def finde_bericht(bid):
+    return next((b for b in speicher.option('berichte') if b['id'] == bid), None)
+
+
+def admin_adressen():
+    return [r['email'] for r in speicher.sql("SELECT email FROM benutzer WHERE rolle='admin' AND aktiv=1 ORDER BY id")
+            if EMAIL_RE.match(r['email'] or '')]
+
+
+def sende_bericht(b, jetzt, planmaessig=True):
+    """Baut und sendet einen Bericht. planmaessig: Zeitraum endet am fälligen Termin. Rückgabe (ok, Meldung)."""
+    if not mail.eingerichtet(): return False, 'E-Mail-Versand ist nicht eingerichtet (Admin → E-Mail).'
+    an = b.get('empfaenger') or admin_adressen()
+    if not an: return False, 'Keine Empfänger: bitte Empfänger eintragen oder einem Administrator eine E-Mail-Adresse geben.'
+    ende = bericht.faellig_zeit(b, jetzt) if planmaessig else jetzt
+    d = bericht.sammle(b, *bericht.zeitraum(b, ende))
+    if planmaessig and b.get('nur_bei_aufgaben') and not bericht.aufgaben_anzahl(d):
+        return True, 'nichts zu tun – nicht gesendet'
+    betreff, html, text = bericht.baue(b, d, basis_adresse())
+    fehler = []
+    for x in an:
+        try: mail.sende(x, betreff, text, html)
+        except Exception as ex: fehler.append(f'{x}: {mail.fehlertext(ex)}')
+    if fehler: return False, 'Senden fehlgeschlagen – ' + '; '.join(fehler)[:400]
+    return True, f"„{b.get('name')}“ an {len(an)} Empfänger gesendet."
+
+
+def berichte_schleife():
+    time.sleep(30)
+    while True:
+        try:
+            jetzt = datetime.now()
+            for b in speicher.option('berichte'):
+                if not bericht.ist_faellig(b, jetzt): continue
+                ok, text = sende_bericht(b, jetzt)
+                with _berichte_sperre:          # Termin gilt als erledigt, auch bei Fehler (kein Mail-Sturm)
+                    liste = speicher.option('berichte')
+                    for x in liste:
+                        if x['id'] == b['id']:
+                            x['letzter_versand'] = jetzt.isoformat(timespec='seconds')
+                            x['letzter_fehler'] = '' if ok else text[:300]
+                    speicher.setze_option('berichte', liste)
+                schreibe_log(f"Bericht {b.get('name')}: {text}")
+                speicher.protokolliere('Bericht gesendet' if ok else 'Bericht fehlgeschlagen', 'Zeitplan', None, text)
+        except Exception as ex:
+            print(f'Berichte: {type(ex).__name__}: {ex}', flush=True)
+        time.sleep(60)
 
 
 def aufraeum_schleife():
@@ -947,5 +1130,6 @@ if __name__ == '__main__':
     starte_konten()
     threading.Thread(target=zeitplan, daemon=True).start()
     threading.Thread(target=aufraeum_schleife, daemon=True).start()
+    threading.Thread(target=berichte_schleife, daemon=True).start()
     print(f'Paperless-Sortierer: Port {PORT}, alle {INTERVALL} min', flush=True)
     ThreadingHTTPServer(('0.0.0.0', PORT), Handler).serve_forever()

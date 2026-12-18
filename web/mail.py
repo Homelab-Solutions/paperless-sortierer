@@ -60,12 +60,13 @@ def pruefe():
     return f"{s['host']}:{s['port']}, {verschluesselung(s)}"
 
 
-def sende(an, betreff, text):
+def sende(an, betreff, text, html=None):
     s = speicher.option('smtp')
     m = EmailMessage()
     m['From'], m['To'], m['Subject'] = s['von'], an, betreff
     m['Message-ID'] = make_msgid()
     m.set_content(text)
+    if html: m.add_alternative(html, subtype='html')
     v = _verbinde(s)
     try:
         v.send_message(m)

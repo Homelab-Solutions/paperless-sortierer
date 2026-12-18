@@ -59,7 +59,8 @@ def rahmen(titel, inhalt, nutzer=None, csrf_token='', aktiv='', schmal=False, sk
         punkte = [('/', 'Status'), ('/konto', 'Mein Konto')]
         if nutzer['rolle'] == 'admin':
             punkte[1:1] = [('/einstellungen', 'Einstellungen'), ('/admin/benutzer', 'Benutzer'),
-                           ('/admin/sicherheit', 'Sicherheit'), ('/admin/mail', 'E-Mail'), ('/admin/protokoll', 'Protokoll')]
+                           ('/admin/sicherheit', 'Sicherheit'), ('/admin/mail', 'E-Mail'), ('/admin/berichte', 'Berichte'),
+                           ('/admin/protokoll', 'Protokoll')]
         links = ''.join(f'<a href="{h}"{" aria-current=page" if h == aktiv else ""}>{e(t)}</a>' for h, t in punkte)
         abmelden = ('' if nutzer.get('whitelist') else
                     f'<form method="post" action="/abmelden">{csrf(csrf_token)}<button class="zweit">Abmelden</button></form>')

@@ -35,7 +35,11 @@ OPTIONEN_STANDARD = {
     'whitelist_benutzer_id': None,         # Konto, als das ein Gerät aus der Whitelist ohne Anmeldung gilt
     'anmeldemodus': 'normal',              # normal | nur_einmalzugang (Passwort-Anmeldung aus)
     'oeffentliche_adresse': '',
+    'paperless_url': '',                   # leer = PAPERLESS_URL aus der Umgebung
+    'paperless_token': '',                 # AES-GCM-verschlüsselt (Zweck „paperless“); leer = PAPERLESS_TOKEN
+    'paperless_benutzer': '',              # Name des über die Oberfläche eingerichteten Paperless-Benutzers (nur Anzeige)
     'ki_api_schluessel': '',               # Ollama-Cloud-Schlüssel, AES-GCM-verschlüsselt (Zweck „ki“)            # für Links in E-Mails (z. B. https://sortierer.example.org)
+    'berichte': [],                        # Bericht-Mails (web/bericht.py): Rhythmus, Inhalte, Empfänger je Bericht
     'smtp': {'host': '', 'port': 587, 'benutzer': '', 'passwort_verschl': '', 'von': '', 'ssl': False},
 }
 

@@ -44,6 +44,14 @@ Die Bilder zeigen eine Demo-Instanz mit erfundenen Daten.
   (`passwort`, `admin-anlegen`, `2fa-aus`, `entsperren`, `einmal`, `anmeldung-normal`, `liste`).
 - Hinter einem HTTPS-Proxy `VERTRAUTER_PROXY` (und ggf. `HTTPS=true`) setzen, damit Adressen und `Secure`-Cookies stimmen.
 
+## Berichte per E-Mail
+- Admin → **Berichte**: beliebig viele Bericht-Mails (bis 10), je mit Rhythmus (täglich, wöchentlich mit Wochentag, monatlich
+  mit Tag 1–28), Uhrzeit, Empfängern (leer = alle Administratoren mit E-Mail-Adresse) und Inhalten:
+  Statistik (bearbeitete Dokumente, Vergleich zum vorigen Zeitraum, Verlauf je Tag bzw. Woche), offene Aufgaben (Dokumente zum
+  Prüfen mit Grund und Link nach Paperless, unbearbeitete, übersprungene, Fehler), neue Korrespondenten, Läufe und Fehler.
+- Vorlagen: Wochenbericht, tägliche Aufgaben-Mail (nur wenn etwas zu tun ist), Monatsbericht. Vorschau im Browser und Sofortversand.
+- Optional nur Zahlen ohne Dokumenttitel (die Mail läuft über den eigenen Mail-Anbieter). Voraussetzung: SMTP unter „E-Mail“.
+
 ## KI
 - **Eigener Ollama-Server (empfohlen):** Adresse im eigenen Netz, z. B. `http://192.168.1.20:11434`. Die Dokumenttexte bleiben im Netz.
 - **Ollama Cloud direkt:** `https://ollama.com` mit API-Schlüssel (ollama.com → Settings → API keys), wird verschlüsselt gespeichert
@@ -56,8 +64,10 @@ Die Bilder zeigen eine Demo-Instanz mit erfundenen Daten.
   mit und prüft jede Antwort (Felder, Typen, erlaubte Werte); passt sie nicht, gilt das Dokument als Fehler und kommt im nächsten Lauf erneut dran.
 
 ## Konfiguration
-- Zugangsdaten in `.env` (Vorlage `.env.example`): `PAPERLESS_URL`, `PAPERLESS_TOKEN`, optional `ADMIN_USER`, `ADMIN_PASSWORD`, `SCHLUESSEL`.
-  Nach einer Token-Änderung: `.env` anpassen, dann `docker compose up -d`.
+- Paperless-Verbindung in der Weboberfläche (Einstellungen → Paperless-Verbindung): Adresse und Token von Hand, oder
+  den Sortierer-Benutzer mit den Mindestrechten automatisch anlegen lassen (Paperless-Admin-Daten werden nicht gespeichert,
+  das Token verschlüsselt). Ersatzweise `PAPERLESS_URL`/`PAPERLESS_TOKEN` in der `.env` (Vorlage `.env.example`);
+  Einträge in der Oberfläche haben Vorrang. Optional: `ADMIN_USER`, `ADMIN_PASSWORD`, `SCHLUESSEL`.
 - Alle Regeln über „Einstellungen“ in der Weboberfläche (Auswahllisten aus Paperless), gespeichert in `data/einstellungen.json` (Aufbau und Standardwerte: `sortierer/einstellungen.py`):
   KI (Adresse, Modell, eigene Anweisungen), Zeitplan, Tags, erlaubte Aktionen (Titel, Kategorie, Person,
   Korrespondent anlegen/umstellen, Notizen), Kategorie-Feld und -Hinweise, Personen (Vorname → Speicherpfad,
@@ -82,7 +92,7 @@ Korrespondenten und Notizen bleiben bestehen.
 Image: `ghcr.io/homelab-solutions/paperless-sortierer` (linux/amd64). Unraid-Vorlage: `templates/paperless-sortierer.xml`.
 Weboberfläche auf Port 3014, Daten unter `/app/data` (PUID/PGID, Standard 99:100).
 
-Pflicht: `PAPERLESS_URL`, `PAPERLESS_TOKEN`. Erste Anmeldung mit `admin`/`admin` (oder `ADMIN_USER`/`ADMIN_PASSWORD`), danach eigenes Passwort.
+Paperless-Adresse und -Token in der Weboberfläche oder als `PAPERLESS_URL`/`PAPERLESS_TOKEN`. Erste Anmeldung mit `admin`/`admin` (oder `ADMIN_USER`/`ADMIN_PASSWORD`), danach eigenes Passwort.
 
 Update: neues Image ziehen und den Container neu erstellen. Sicherung: den Datenordner kopieren.
 Zurück auf eine frühere Version: den entsprechenden Versions-Tag verwenden.

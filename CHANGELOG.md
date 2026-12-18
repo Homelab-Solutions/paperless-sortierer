@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.0] - 2026-12-18
+
+- Paperless-Verbindung in der Weboberfläche: Adresse und Token eintragen (Token verschlüsselt), oder den Sortierer-Benutzer
+  mit den Mindestrechten automatisch in Paperless anlegen bzw. übernehmen lassen; die Paperless-Admin-Daten werden nicht gespeichert.
+- Berichte per E-Mail (Admin → Berichte): Rhythmus, Uhrzeit, Empfänger und Inhalte je Bericht einstellbar; übersichtliche
+  HTML-Mail mit Statistik, offenen Aufgaben (mit Link nach Paperless), neuen Korrespondenten sowie Läufen und Fehlern.
+- Bibliothek `cryptography` auf 51.0.1 (behebt bekannte Sicherheitslücken der Version 46.0.5).
+- Neue Korrespondenten und Tags werden ohne Besitzer angelegt und sind damit für alle Paperless-Benutzer sichtbar (vorher „Privat“).
+- `PAPERLESS_URL`/`PAPERLESS_TOKEN` sind nicht mehr Pflicht; „Rückgängig“ nutzt dieselbe Verbindung wie die Oberfläche.
+
 ## [1.1.0] - 2026-12-17
 
 - Weboberfläche mit Konten statt Basis-Anmeldung: Rollen, Zwei-Faktor-Anmeldung, Registrierung, „Passwort vergessen“ mit Sperr-Link, Whitelist, E-Mail-Einrichtung, Protokoll.
