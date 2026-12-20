@@ -1,6 +1,35 @@
 """HTML-Seiten (serverseitig, ohne Inline-Skripte/-Stile; CSS/JS unter /statisch/)."""
+import hashlib, json, os
 from html import escape as e
 from datetime import datetime
+
+_HIER = os.path.dirname(os.path.abspath(__file__))
+_versionen = {}
+
+
+def statisch_version(name):
+    """Kurzer Inhalts-Hash einer Datei unter web/statisch/ (für ?v= in Links; der Browser darf sie lange zwischenspeichern)."""
+    if name not in _versionen:
+        try:
+            with open(os.path.join(_HIER, 'statisch', name), 'rb') as f: _versionen[name] = hashlib.sha256(f.read()).hexdigest()[:10]
+        except OSError:
+            _versionen[name] = '0'
+    return _versionen[name]
+
+
+def statisch_url(name):
+    return f'/statisch/{name}?v={statisch_version(name)}'
+
+
+def _app_version():
+    try:
+        with open(os.path.join(_HIER, '..', 'package.json'), encoding='utf-8') as f: return json.load(f).get('version', '')
+    except (OSError, ValueError):
+        return ''
+
+
+VERSION = _app_version()
+THEMEN = (('auto', 'Automatisch'), ('dunkel', 'Dunkel'), ('hell', 'Hell'), ('papier', 'Papier'), ('tinte', 'Tinte'))
 
 AUGE = ('<button type="button" class="auge" aria-label="Passwort anzeigen" aria-pressed="false">'
         '<svg class="auf" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">'
@@ -64,11 +93,19 @@ def rahmen(titel, inhalt, nutzer=None, csrf_token='', aktiv='', schmal=False, sk
         links = ''.join(f'<a href="{h}"{" aria-current=page" if h == aktiv else ""}>{e(t)}</a>' for h, t in punkte)
         abmelden = ('' if nutzer.get('whitelist') else
                     f'<form method="post" action="/abmelden">{csrf(csrf_token)}<button class="zweit">Abmelden</button></form>')
-        nav = f'<nav class="kopf" aria-label="Hauptmenü"><span class="marke">Paperless-Sortierer</span>{links}{abmelden}</nav>'
-    js = ''.join(f'<script src="/statisch/{s}"></script>' for s in skripte)
+        nav = (f'<nav class="kopf" aria-label="Hauptmenü"><span class="marke"><img src="{statisch_url("icon.svg")}" alt="">'
+               f'Paperless-Sortierer</span>{links}{abmelden}</nav>')
+    else:
+        nav = (f'<header class="kopf-allein"><img src="{statisch_url("icon.svg")}" alt="" width="40" height="40">'
+               '<span class="marke">Paperless-Sortierer</span></header>')
+    js = ''.join(f'<script src="{statisch_url(s)}"></script>' for s in skripte)
+    wahl = ''.join(f'<option value="{w}">{t}</option>' for w, t in THEMEN)
+    fuss = (f'<footer class="fuss"><span>Paperless-Sortierer{" " + e(VERSION) if VERSION else ""}</span>'
+            f'<span><label for="thema-wahl">Design</label> <select id="thema-wahl">{wahl}</select></span></footer>')
     return (f'<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{e(titel)} – Paperless-Sortierer</title><link rel="stylesheet" href="/statisch/stil.css"></head><body>{nav}'
-            f'<main{" class=schmal" if schmal else ""}><h1>{e(titel)}</h1>{inhalt}</main>{js}</body></html>')
+            f'<title>{e(titel)} – Paperless-Sortierer</title><link rel="icon" href="{statisch_url("icon.svg")}" type="image/svg+xml">'
+            f'<script src="{statisch_url("thema.js")}"></script><link rel="stylesheet" href="{statisch_url("stil.css")}"></head><body>{nav}'
+            f'<main{" class=schmal" if schmal else ""}><h1>{e(titel)}</h1>{inhalt}</main>{fuss}{js}</body></html>')
 
 
 # ---------- Anmeldung ----------

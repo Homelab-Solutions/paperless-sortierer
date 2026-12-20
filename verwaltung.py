@@ -11,11 +11,14 @@ Befehle:
   entsperren <konto>          Sperre und vorläufige Sperre aufheben, Rolle bleibt
   einmal <konto>              Einmalpasswort (24 h) für die Anmeldung ausgeben
   anmeldung-normal            Anmeldeart auf „E-Mail und Passwort“ und Whitelist auf „keine“ zurücksetzen
+  sicherung                   Sicherung jetzt anlegen (data/sicherungen/, automatisch zusätzlich einmal täglich)
+  sicherungen                 vorhandene Sicherungen anzeigen
+  wiederherstellen <datei>    Sicherung zurückspielen (Name aus „sicherungen“ oder Pfad); danach Container neu starten
 """
 import os, secrets, sys, time
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HIER)
-from web import speicher, schutz
+from web import speicher, schutz, sicherung
 
 DATEN = os.environ.get('DATEN_DIR', os.path.join(HIER, 'data'))
 speicher.oeffne(os.path.join(DATEN, 'konten.db'))
@@ -41,6 +44,20 @@ def main(a):
             st = 'aktiv' if b['aktiv'] and b['bestaetigt'] and not b['vorlaeufig_gesperrt'] else 'gesperrt/unbestätigt'
             print(f"{b['email']:40} {b['rolle']:7} {st:20} 2FA: {'ja' if b['totp_aktiv'] else 'nein'}")
         return
+    if befehl == 'sicherung':
+        print('Sicherung angelegt:', sicherung.erstellen(DATEN)); return
+    if befehl == 'sicherungen':
+        namen = sicherung.liste(DATEN)
+        for n in namen: print(n, f"{os.path.getsize(os.path.join(DATEN, sicherung.ORDNER, n)) // 1024} KB")
+        if not namen: print('Keine Sicherungen vorhanden.')
+        return
+    if befehl == 'wiederherstellen':
+        if not rest: sys.exit('Datei fehlt („sicherungen“ zeigt die vorhandenen).')
+        datei = rest[0] if os.sep in rest[0] else os.path.join(DATEN, sicherung.ORDNER, rest[0])
+        if not os.path.isfile(datei): sys.exit(f'Datei „{rest[0]}“ nicht gefunden.')
+        try: vorher = sicherung.wiederherstellen(DATEN, datei)
+        except (ValueError, OSError) as ex: sys.exit(f'Nicht zurückgespielt: {ex}')
+        print(f'Zurückgespielt. Bisheriger Stand: {vorher}\nJetzt den Container neu starten (docker restart paperless-sortierer_app).'); return
     if befehl == 'anmeldung-normal':
         speicher.setze_option('anmeldemodus', 'normal'); speicher.setze_option('whitelist_wirkung', 'aus')
         speicher.protokolliere('Anmeldeart über die Konsole zurückgesetzt'); print('Anmeldeart: E-Mail und Passwort; Whitelist: keine.'); return

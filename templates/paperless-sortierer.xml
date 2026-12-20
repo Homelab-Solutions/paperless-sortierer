@@ -8,7 +8,7 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/Homelab-Solutions/paperless-sortierer/issues</Support>
   <Project>https://github.com/Homelab-Solutions/paperless-sortierer</Project>
-  <Overview>Sortiert neue Dokumente in Paperless-ngx vor (Korrespondent, Typ, Tags) mit Regeln und lokaler KI (Ollama); Zeitplan, Statusseite und Konten mit 2FA.</Overview>
+  <Overview>Sortiert neue Dokumente in Paperless-ngx vor (Kategorie, Titel, Person, fehlende Korrespondenten) mit Regeln und lokaler KI (Ollama); Zeitplan, Statusseite mit Live-Protokoll, Konten mit 2FA, E-Mail-Berichte und tägliche Sicherung.</Overview>
   <Category>Productivity: AI:</Category>
   <Icon>https://raw.githubusercontent.com/homelab-solutions/paperless-sortierer/main/paperless-sortierer-icon.png</Icon>
   <WebUI>http://[IP]:[PORT:3014]/</WebUI>

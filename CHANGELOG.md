@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.0] - 2026-12-20
+
+- Neue Designs: Automatisch, Dunkel, Hell, Papier, Tinte (Auswahl unten auf jeder Seite, im Browser gemerkt); Überschriften
+  mit Serifenschrift, Bedienelemente mindestens 44 px hoch, Kontrast aller Designs ≥ 4,5:1 (per Test geprüft), App-Symbol als Favicon.
+- Sicherung und Wiederherstellung: automatisch einmal täglich nach `data/sicherungen/` (die letzten 7 bleiben), von Hand mit
+  `verwaltung.py sicherung`, Rückspielen mit `verwaltung.py wiederherstellen <name>` (Archiv wird geprüft, alter Stand bleibt erhalten).
+- Schneller: die Statusseite liest nur noch das Ende von `lauf.log` statt der ganzen Datei; Seiten und Dateien werden komprimiert
+  (gzip), Stile und Skripte im Browser zwischengespeichert. `lauf.log` wird ab 5 MB gedreht (wuchs vorher unbegrenzt).
+- Sicherheit: ungültige Längenangaben in Anfragen werden abgewiesen (eine negative Länge ließ eine Verbindung hängen),
+  hängende Verbindungen werden nach 30 s getrennt, Änderung der Kontodaten ist gegen Durchprobieren des Passworts begrenzt,
+  zusätzliche Sicherheits-Kopfzeilen.
+- Basis-Image Python 3.15 (vorher 3.12).
+- Tests im Ordner `test/` (Ablauf gegen eigene Instanz mit Paperless-Nachbau, Sicherung, Log, Kontrast).
+- README neu und kürzer.
+
 ## [1.2.0] - 2026-12-18
 
 - Paperless-Verbindung in der Weboberfläche: Adresse und Token eintragen (Token verschlüsselt), oder den Sortierer-Benutzer

@@ -16,7 +16,7 @@ Optionen: --limit N (Posteingang je Lauf), --pruefen N (sortierte je Lauf, 0 = a
 import json, sys, re, os, time, argparse, collections, difflib, urllib.request, urllib.error
 from datetime import datetime, date
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # python -I lässt den Skriptordner weg
-import einstellungen
+import einstellungen, logdatei
 
 ORDNER = os.environ.get('DATEN_DIR') or os.path.dirname(os.path.abspath(__file__))
 ZUSTAND = os.path.join(ORDNER, 'zustand.json')
@@ -58,7 +58,7 @@ HDR = {'Authorization': 'Token ' + env['PAPERLESS_TOKEN'], 'Accept': 'applicatio
 def log(text):
     zeile = f"{datetime.now():%Y-%m-%d %H:%M:%S} {text}"
     print(zeile, flush=True)
-    with open(LOG, 'a') as f: f.write(zeile + '\n')
+    logdatei.schreibe(LOG, zeile)
 
 def api(methode, pfad, daten=None):
     req = urllib.request.Request(BASE + pfad, headers=HDR, method=methode,

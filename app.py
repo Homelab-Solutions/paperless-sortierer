@@ -6,7 +6,7 @@
   Sicherheitsoptionen nach docs/security.md der AppFactory. Daten: data/konten.db.
 - /healthz ohne Anmeldung (nur "ok").
 """
-import json, os, re, subprocess, sys, threading, time, secrets
+import gzip, json, os, re, subprocess, sys, threading, time, secrets
 from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
@@ -14,8 +14,8 @@ from urllib.parse import urlparse, parse_qs, quote
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HIER, 'sortierer'))
 sys.path.insert(0, HIER)
-import einstellungen
-from web import speicher, schutz, mail, quellen, ansicht, einstellungen_seite, paperless_konto, bericht, berichte_seite
+import einstellungen, logdatei
+from web import speicher, schutz, mail, quellen, ansicht, einstellungen_seite, paperless_konto, bericht, berichte_seite, sicherung
 
 DATEN = os.environ.get('DATEN_DIR', os.path.join(HIER, 'data'))
 os.environ['DATEN_DIR'] = DATEN
@@ -94,8 +94,7 @@ def lauf():
 
 
 def schreibe_log(text):
-    with open(os.path.join(DATEN, 'lauf.log'), 'a') as f:
-        f.write(f'{datetime.now():%Y-%m-%d %H:%M:%S} [Dienst] {text}\n')
+    logdatei.schreibe(os.path.join(DATEN, 'lauf.log'), f'{datetime.now():%Y-%m-%d %H:%M:%S} [Dienst] {text}')
 
 
 def zeitplan():
@@ -122,6 +121,11 @@ def letzte_zeilen(text, n):
     return text.splitlines()[-n:]
 
 
+def log_ende(n=150):
+    """Letzte n Zeilen von lauf.log, ohne die (wachsende) Datei ganz zu lesen."""
+    return logdatei.ende(os.path.join(DATEN, 'lauf.log'), n)
+
+
 def zeit(dt):
     return dt.strftime('%d.%m.%Y %H:%M') if dt else '–'
 
@@ -132,7 +136,7 @@ def live(ab):
     try:
         groesse = os.path.getsize(pfad)
         if ab < 0 or ab > groesse:          # erster Abruf oder Log neu: letzte 150 Zeilen
-            text = lies('lauf.log', ''); zeilen = letzte_zeilen(text, 150)
+            zeilen = log_ende(150)
         else:
             with open(pfad, 'rb') as f:
                 f.seek(ab); zeilen = f.read(256 * 1024).decode('utf-8', 'replace').splitlines()
@@ -159,7 +163,9 @@ SITZUNG_LEERLAUF = 12 * 3600                 # Sitzung ohne „Angemeldet bleibe
 MONAT = 30 * 86400
 PROXYS = [p.strip() for p in os.environ.get('VERTRAUTER_PROXY', '').split(',') if p.strip()]
 EMAIL_RE = re.compile(r'^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,}$')
-STATISCH = {n: os.path.join(HIER, 'web', 'statisch', n) for n in ('stil.css', 'formular.js', 'status.js')}
+STATISCH = {n: os.path.join(HIER, 'web', 'statisch', n) for n in ('stil.css', 'formular.js', 'status.js', 'thema.js', 'icon.svg')}
+STATISCH_TYP = {'.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml'}
+KOMPRIMIERBAR = ('text/', 'application/json', 'image/svg+xml')
 _pruefung_smtp = {}
 
 
@@ -211,7 +217,7 @@ def mail_moeglich():
 def status_daten():
     z = lies('zustand.json', {})
     angelegt = [json.loads(l) for l in lies('korrespondenten_angelegt.jsonl', '').splitlines() if l.strip()]
-    log = letzte_zeilen(lies('lauf.log', ''), 150)
+    log = log_ende(150)
     lm = next((l for l in reversed(log) if 'Lauf beendet' in l or 'Bestandsprüfung:' in l), '–')
     if zustand['laeuft']: st, kl = 'läuft gerade', 'gruen'
     elif pausiert(): st, kl = 'pausiert', 'gelb'
@@ -232,6 +238,7 @@ class Fehler(Exception):
 class Handler(BaseHTTPRequestHandler):
     server_version = 'sortierer'
     sys_version = ''
+    timeout = 30                    # langsame/hängende Verbindungen nicht ewig offen halten
 
     def log_message(self, *a):
         pass
@@ -260,15 +267,21 @@ class Handler(BaseHTTPRequestHandler):
         if max_age is not None: c += f'; Max-Age={int(max_age)}'
         return c
 
-    def antwort(self, code, text, typ='text/html; charset=utf-8', extra=None, cookies=(), csp=None):
+    def antwort(self, code, text, typ='text/html; charset=utf-8', extra=None, cookies=(), csp=None, cache='no-store'):
         daten = text.encode() if isinstance(text, str) else text
+        gz = len(daten) > 1024 and typ.startswith(KOMPRIMIERBAR) and 'gzip' in self.headers.get('Accept-Encoding', '')
+        if gz: daten = gzip.compress(daten, 6)
         self.send_response(code)
         self.send_header('Content-Type', typ)
         self.send_header('Content-Length', str(len(daten)))
-        self.send_header('Cache-Control', 'no-store')
+        if gz: self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Vary', 'Accept-Encoding')
+        self.send_header('Cache-Control', cache)
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'same-origin')
         self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), interest-cohort=()')
+        self.send_header('Cross-Origin-Opener-Policy', 'same-origin')
         self.send_header('Content-Security-Policy', csp or ("default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
                          "img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"))
         for k, v in (extra or {}).items(): self.send_header(k, v)
@@ -291,7 +304,9 @@ class Handler(BaseHTTPRequestHandler):
         return bool(h) and h != 'null' and urlparse(h).netloc == self.headers.get('Host', '')
 
     def formular(self):
-        laenge = int(self.headers.get('Content-Length') or 0)
+        try: laenge = int(self.headers.get('Content-Length') or 0)
+        except ValueError: raise Fehler('Ungültige Anfrage')
+        if laenge < 0: raise Fehler('Ungültige Anfrage')
         if laenge > 200_000: raise Fehler('Anfrage zu groß')
         roh = self.rfile.read(laenge).decode('utf-8', 'replace')
         f = parse_qs(roh, keep_blank_values=True)
@@ -361,8 +376,10 @@ class Handler(BaseHTTPRequestHandler):
         if p.startswith('/statisch/'):
             datei = STATISCH.get(p[10:])
             if not datei: return self.antwort(404, 'nicht gefunden', 'text/plain; charset=utf-8')
-            typ = 'text/css; charset=utf-8' if datei.endswith('.css') else 'text/javascript; charset=utf-8'
-            with open(datei, 'rb') as f: return self.antwort(200, f.read(), typ)
+            # Links tragen ?v=<Inhalts-Hash> (ansicht.statisch_url) → lange zwischenspeichern
+            cache = 'public, max-age=31536000, immutable' if q.get('v') == [ansicht.statisch_version(p[10:])] else 'public, max-age=300'
+            with open(datei, 'rb') as f: return self.antwort(200, f.read(), STATISCH_TYP[os.path.splitext(datei)[1]], cache=cache)
+        if p == '/favicon.ico': return self.umleiten('/statisch/icon.svg')
         offen = {'/anmelden': self.s_anmelden, '/anmelden/2fa': self.s_2fa, '/registrieren': self.s_registrieren,
                  '/passwort-vergessen': self.s_vergessen, '/passwort-neu': self.s_passwort_neu, '/einladung': self.s_einladung,
                  '/bestaetigen': self.s_bestaetigen, '/sperren': self.s_sperren, '/entsperren': self.s_entsperren}
@@ -747,6 +764,7 @@ class Handler(BaseHTTPRequestHandler):
             if n['wechseln']: return self.umleiten('/')
             return self.s_konto(n, ('ok', 'Passwort geändert. Andere Geräte wurden abgemeldet.'))
         if p == '/konto/daten':
+            if schutz.zu_oft('kontodaten:' + str(b['id']), 10, 900): return self.s_konto(n, 'Zu viele Versuche. Bitte 15 Minuten warten.')
             if not schutz.passwort_ok(b['pw_hash'], g('alt')): return self.s_konto(n, 'Das aktuelle Passwort stimmt nicht.')
             name, email = g('name').strip()[:100], g('email').strip()[:200]
             if not name or not (EMAIL_RE.match(email) or email == b['email']): return self.s_konto(n, 'Bitte Name und eine gültige E-Mail-Adresse angeben.')
@@ -1123,6 +1141,10 @@ def aufraeum_schleife():
     while True:
         try: speicher.aufraeumen()
         except Exception as ex: print(f'Aufräumen: {ex}', flush=True)
+        try:
+            neu = sicherung.taeglich(DATEN)        # eine Sicherung je Tag unter data/sicherungen/, die letzten 7 bleiben
+            if neu: schreibe_log(f'Automatische Sicherung: {os.path.basename(neu)}')
+        except Exception as ex: schreibe_log(f'Automatische Sicherung fehlgeschlagen: {type(ex).__name__}: {str(ex)[:200]}')
         time.sleep(3600)
 
 
