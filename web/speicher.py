@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS audit (
 OPTIONEN_STANDARD = {
     'erstzugang_standard': False,          # Erst-Admin mit bekanntem Standardpasswort, Wechsel noch offen
     'registrierung_offen': False,          # Selbstregistrierung (nur mit SMTP und Bestätigungslink)
+    'registrierungen_je_stunde': 10,       # Höchstzahl für die ganze Installation (docs/schutzstandard.md)
     'zwei_fa': 'optional',                 # aus | optional | pflicht
     'angemeldet_bleiben_monate': 0,        # 0 = nur Sitzung; sonst 1/3/6/9/12
     'whitelist_netze': [],                 # z. B. ["192.168.1.0/24"], nie 0.0.0.0/0

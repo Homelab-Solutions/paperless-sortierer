@@ -318,6 +318,7 @@ def sicherheit(nutzer, csrf_token, o, benutzer, m=None, smtp_ok=False, eigene_ip
   'Wie lange die Anmeldung per Cookie erhalten bleibt, wenn „Angemeldet bleiben“ gewählt wird.')}
 {haken('Selbstregistrierung erlauben', 'registrierung_offen', o['registrierung_offen'],
   'Neue Konten werden erst nach dem Bestätigungslink aktiv und sind dann „Nutzer“ (nur Status). Braucht eingerichtete E-Mail.' + ('' if smtp_ok else ' – E-Mail ist noch nicht eingerichtet.'))}
+{feld('Registrierungen je Stunde (ganze Installation)', 'registrierungen_je_stunde', o['registrierungen_je_stunde'], 'number', 'Ist die Zahl erreicht, sind bis zum Ablauf der Stunde keine neuen Konten möglich.', min=0, max=1000)}
 </fieldset>
 <fieldset><legend>Vertrauenswürdige Netze (Whitelist)</legend>
 {feld('Netzbereiche, je Zeile einer', 'whitelist_netze', chr(10).join(o['whitelist_netze']), 'textarea',

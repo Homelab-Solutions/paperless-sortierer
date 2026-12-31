@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.4.0] - 2026-12-31
+
+- Schutz gegen Suchläufe und Angriffe: Köderwege (`/.env`, `/wp-login.php` …), viele unbekannte Adressen oder viele
+  abgewiesene Anmeldungen sperren eine fremde Adresse zeitweise (1 Stunde, bei Wiederholung länger). Geräte im eigenen
+  Netz werden nie gesperrt. Entsperren: Adresse in `data/entsperren.txt` schreiben oder neu starten.
+- Höchstzahl der Registrierungen je Stunde (Standard 10), unter Admin → Sicherheit einstellbar.
+- Unbekannte Adressen und Methoden erhalten eine leere Antwort ohne Einzelheiten; höchstens 64 Anfragen gleichzeitig.
+- Container mit Grenzen für Speicher, CPU und Prozesse (docker-compose).
+
 ## [1.3.0] - 2026-12-20
 
 - Neue Designs: Automatisch, Dunkel, Hell, Papier, Tinte (Auswahl unten auf jeder Seite, im Browser gemerkt); Überschriften

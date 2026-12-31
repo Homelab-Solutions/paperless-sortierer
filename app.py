@@ -15,7 +15,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HIER, 'sortierer'))
 sys.path.insert(0, HIER)
 import einstellungen, logdatei
-from web import speicher, schutz, mail, quellen, ansicht, einstellungen_seite, paperless_konto, bericht, berichte_seite, sicherung
+from web import anfrageschutz, speicher, schutz, mail, quellen, ansicht, einstellungen_seite, paperless_konto, bericht, berichte_seite, sicherung
 
 DATEN = os.environ.get('DATEN_DIR', os.path.join(HIER, 'data'))
 os.environ['DATEN_DIR'] = DATEN
@@ -235,6 +235,55 @@ class Fehler(Exception):
     pass
 
 
+def schutz_meldung(eintraege):
+    """Sammelmeldung bei Sperren (höchstens eine je Stunde): Protokoll und, falls eingerichtet, Mail an die Admins."""
+    zeilen = [f"{e['adresse']}: {e['grund']}" + (f" (gesperrt bis {e['bis']})" if e.get('bis') else '') for e in eintraege]
+    for z in zeilen:
+        schreibe_log('Schutz: ' + z)
+        speicher.protokolliere('Schutz: Adresse gesperrt oder Grenze erreicht', None, None, z)
+    if not mail.eingerichtet():
+        return
+    for an in admin_adressen():
+        try:
+            mail.sende(an, 'Paperless-Sortierer: Adressen gesperrt', 'Der Schutz hat angeschlagen:\n\n' + '\n'.join(zeilen) +
+                       '\n\nEntsperren: Adresse in data/entsperren.txt schreiben oder den Container neu starten.')
+        except Exception as ex:
+            speicher.protokolliere('Mail fehlgeschlagen', None, None, mail.fehlertext(ex))
+
+
+waechter = anfrageschutz.Schutz(melde=schutz_meldung, entsperr_datei=os.path.join(DATEN, 'entsperren.txt'))
+
+# Nur diese Wege gibt es; alles andere bekommt eine leere 404 und zählt als Suchlauf.
+WEGE_GET = re.compile(r'^/(|index\.html|healthz|api/auth/erststart|statisch/[^/]+|favicon\.ico|anmelden|anmelden/2fa|registrieren|'
+                      r'passwort-vergessen|passwort-neu|einladung|bestaetigen|sperren|entsperren|live|konto|einstellungen|'
+                      r'admin/(benutzer|sicherheit|mail|berichte|protokoll)|admin/berichte/[0-9a-f]{8}/vorschau)$')
+WEGE_POST = re.compile(r'^/(anmelden|anmelden/2fa|registrieren|passwort-vergessen|passwort-neu|einladung|sperren|entsperren|'
+                       r'abmelden|jetzt|pause|konto/(2fa/(einrichten|an|aus|codes)|passwort|daten|abmelden-ueberall)|'
+                       r'einstellungen(/(test|paperless|paperless-benutzer))?|admin/sicherheit|admin/mail/(speichern|pruefen|test)|'
+                       r'admin/berichte/(neu|[0-9a-f]{8}/(speichern|senden|loeschen))|'
+                       r'admin/benutzer/(einladen|\d+/(rolle|aktiv|reset|einmal|2fa-aus|loeschen|freigeben)))$')
+
+
+class Server(ThreadingHTTPServer):
+    """Höchstzahl gleichzeitiger Anfragen; darüber wird die Verbindung sofort geschlossen."""
+    plaetze = threading.BoundedSemaphore(64)
+
+    def process_request(self, request, client_address):
+        if not self.plaetze.acquire(blocking=False):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self.plaetze.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.plaetze.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = 'sortierer'
     sys_version = ''
@@ -243,10 +292,40 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    # ---------- Schutz (docs/schutzstandard.md) ----------
+    def leer(self, code, warte=0):
+        """Knappe Antwort ohne Seite und ohne Einzelheiten."""
+        self.close_connection = True
+        self.send_response(code)
+        if warte: self.send_header('Retry-After', str(warte))
+        self.send_header('Content-Length', '0')
+        self.send_header('Connection', 'close')
+        self.end_headers()
+
+    def vorpruefung(self, wege):
+        """True = weiterverarbeiten. Sonst ist die Antwort schon gesendet."""
+        pfad = self.path.split('?')[0]
+        status, warte = waechter.pruefe(self.ip(), pfad, self.headers.get('User-Agent', ''))
+        if status:
+            self.leer(status, warte); return False
+        if not wege.match(pfad):
+            waechter.vermerke(self.ip(), 'unbekannt', pfad)
+            self.leer(404); return False
+        return True
+
+    def abgewiesen(self):
+        waechter.vermerke(self.ip(), 'abgewiesen')
+
+    def send_error(self, code, message=None, explain=None):
+        # Unbekannte Methoden und kaputte Anfragen: keine Fehlerseite der Standardbibliothek
+        if getattr(self, 'headers', None) is not None:
+            waechter.vermerke(self.ip(), 'unbekannt', getattr(self, 'path', ''))
+        self.leer(404 if code == 501 else code)
+
     # ---------- Grundlagen ----------
     def ip(self):
         ip = self.client_address[0]
-        if ip in PROXYS:
+        if ip in PROXYS and getattr(self, 'headers', None) is not None:
             weiter = [x.strip() for x in self.headers.get('X-Forwarded-For', '').split(',') if x.strip()]
             if weiter: ip = weiter[-1]
         return ip[7:] if ip.startswith('::ffff:') else ip
@@ -361,6 +440,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         try:
+            if not self.vorpruefung(WEGE_GET): return
             self._get()
         except Exception as ex:
             print(f'Fehler GET {self.path[:80]}: {type(ex).__name__}: {ex}', flush=True)
@@ -417,6 +497,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- POST ----------
     def do_POST(self):
         try:
+            if not self.vorpruefung(WEGE_POST): return
             self._post()
         except Fehler as ex:
             self.antwort(400, str(ex), 'text/plain; charset=utf-8')
@@ -482,6 +563,7 @@ class Handler(BaseHTTPRequestHandler):
         email = g('email').strip()[:200]
         if schutz.zu_oft('login:ip:' + self.ip(), 30, 900) or schutz.zu_oft('login:konto:' + email.lower(), 10, 900):
             self.audit('Anmeldung gesperrt (zu viele Versuche)', email)
+            self.abgewiesen()
             return self.s_anmelden(q, 'Zu viele Versuche. Bitte 15 Minuten warten.', email)
         b = speicher.eins('SELECT * FROM benutzer WHERE email=?', email)
         ok = False
@@ -497,6 +579,7 @@ class Handler(BaseHTTPRequestHandler):
             art = 'Passwort'
         if not ok or not b['aktiv'] or not b['bestaetigt'] or b['vorlaeufig_gesperrt']:
             self.audit('Anmeldung fehlgeschlagen', email[:80], art)
+            self.abgewiesen()
             return self.s_anmelden(q, 'Anmeldung fehlgeschlagen. E-Mail, Passwort oder Konto prüfen.', email)
         bleiben = g('bleiben') == '1' and bool(self.bleiben_erlaubt())
         if b['totp_aktiv']:
@@ -518,9 +601,11 @@ class Handler(BaseHTTPRequestHandler):
         if schutz.zu_oft('2fa:' + str(b['id']), 8, 900) or schutz.zu_oft('2fa:ip:' + self.ip(), 20, 900):
             speicher.sql('DELETE FROM tokens WHERE token_hash=?', t['token_hash'])
             self.audit('2FA gesperrt (zu viele Versuche)', b['email'])
+            self.abgewiesen()
             return self.antwort(429, ansicht.einfache_seite('Zwei-Faktor-Anmeldung', 'Zu viele Versuche. Bitte 15 Minuten warten.', art='fehler'))
         if not self.zweiter_faktor_ok(b, g('code')):
             self.audit('2FA-Code falsch', b['email'])
+            self.abgewiesen()
             return self.s_2fa(q, 'Code ungültig.')
         speicher.sql('DELETE FROM tokens WHERE token_hash=?', t['token_hash'])
         return self.umleiten('/', [self.neue_sitzung(b, json.loads(t['daten']).get('bleiben')), self.setze_cookie('vor2fa', '', 0)])
@@ -562,11 +647,14 @@ class Handler(BaseHTTPRequestHandler):
             self.audit('Registrierung abgewiesen (Bot-Schutz)')
             return self.s_registrieren(q, 'Bitte das Formular erneut ausfüllen.', werte)
         if schutz.zu_oft('reg:ip:' + self.ip(), 5, 3600) or schutz.zu_oft('reg:mail:' + werte['email'].lower(), 3, 3600):
+            self.abgewiesen()
             return self.s_registrieren(q, 'Zu viele Registrierungen. Bitte später erneut versuchen.', werte)
         if not EMAIL_RE.match(werte['email']) or not werte['name']:
             return self.s_registrieren(q, 'Bitte Name und eine gültige E-Mail-Adresse angeben.', werte)
         fehler = schutz.passwort_fehler(g('passwort'), werte['email']) or (g('passwort') != g('passwort2') and 'Die Passwörter stimmen nicht überein.')
         if fehler: return self.s_registrieren(q, fehler, werte)
+        if not waechter.registrierung(self.ip(), speicher.option('registrierungen_je_stunde')):
+            return self.antwort(429, ansicht.einfache_seite('Registrieren', anfrageschutz.REGISTRIERUNG_GESPERRT, art='fehler'))
         if not speicher.eins('SELECT id FROM benutzer WHERE email=?', werte['email']):
             bid = speicher.einfuegen('INSERT INTO benutzer(email, name, pw_hash, rolle, bestaetigt, erstellt) VALUES(?,?,?,?,0,?)',
                                      werte['email'], werte['name'], schutz.passwort_hash(g('passwort')), 'nutzer', time.time())
@@ -599,6 +687,7 @@ class Handler(BaseHTTPRequestHandler):
         email = g('email').strip()[:200]
         neutral = ('ok', 'Wenn ein Konto zu dieser Adresse gehört, ist eine E-Mail unterwegs.')
         if schutz.zu_oft('reset:ip:' + self.ip(), 10, 3600) or schutz.zu_oft('reset:mail:' + email.lower(), 3, 3600):
+            self.abgewiesen()
             return self.s_vergessen(q, neutral)
         b = speicher.eins('SELECT * FROM benutzer WHERE email=? AND aktiv=1 AND bestaetigt=1 AND vorlaeufig_gesperrt=0', email)
         if b and EMAIL_RE.match(b['email']):
@@ -672,7 +761,9 @@ class Handler(BaseHTTPRequestHandler):
         return self.antwort(200, ansicht.sperren_bestaetigen((q.get('t') or [''])[0], m))
 
     def p_sperren(self, f, g, q):
-        if schutz.zu_oft('sperre:ip:' + self.ip(), 20, 3600): return self.antwort(429, 'Zu viele Versuche', 'text/plain; charset=utf-8')
+        if schutz.zu_oft('sperre:ip:' + self.ip(), 20, 3600):
+            self.abgewiesen()
+            return self.antwort(429, 'Zu viele Versuche', 'text/plain; charset=utf-8')
         z = self.token('sperre', g('t'))
         if z:
             b = benutzer_von(z['benutzer_id'])
@@ -688,6 +779,7 @@ class Handler(BaseHTTPRequestHandler):
     def p_entsperren(self, f, g, q):
         email = g('email').strip()[:200]
         if schutz.zu_oft('entsp:ip:' + self.ip(), 10, 900) or schutz.zu_oft('entsp:' + email.lower(), 5, 900):
+            self.abgewiesen()
             return self.s_entsperren(q, 'Zu viele Versuche. Bitte 15 Minuten warten.', email)
         b = speicher.eins('SELECT * FROM benutzer WHERE email=?', email)
         if not (b and b['vorlaeufig_gesperrt'] and b['totp_aktiv'] and b['totp_geheim']):
@@ -695,6 +787,7 @@ class Handler(BaseHTTPRequestHandler):
         s = schutz.totp_pruefe(schutz.entschluessele(b['totp_geheim'], 'totp'), g('code'), b['totp_letzter_schritt'])
         if not s:
             self.audit('Selbstfreigabe fehlgeschlagen', b['email'])
+            self.abgewiesen()
             return self.s_entsperren(q, 'Code ungültig.', email)
         speicher.sql('UPDATE benutzer SET vorlaeufig_gesperrt=0, totp_letzter_schritt=? WHERE id=?', s, b['id'])
         self.audit('Vorläufige Sperre aufgehoben (2FA-Code)', b['email'])
@@ -884,9 +977,12 @@ class Handler(BaseHTTPRequestHandler):
         if wirkung == 'ohne_anmeldung' and not (wl_id and benutzer_von(wl_id)):
             return self.s_sicherheit(n, ('fehler', 'Für Zugriffe ohne Anmeldung ein Konto wählen.'))
         reg = g('registrierung_offen') == '1'
+        je_stunde = g('registrierungen_je_stunde').strip() or str(speicher.option('registrierungen_je_stunde'))
+        if not (je_stunde.isdigit() and int(je_stunde) <= 1000):
+            return self.s_sicherheit(n, ('fehler', 'Registrierungen je Stunde: bitte eine Zahl von 0 bis 1000.'))
         if reg and not (mail.eingerichtet() and adresse):
             return self.s_sicherheit(n, ('fehler', 'Selbstregistrierung braucht eingerichtete E-Mail und die öffentliche Adresse.'))
-        neu = {'registrierung_offen': reg, 'zwei_fa': zwei, 'angemeldet_bleiben_monate': monate, 'whitelist_netze': netze,
+        neu = {'registrierungen_je_stunde': int(je_stunde), 'registrierung_offen': reg, 'zwei_fa': zwei, 'angemeldet_bleiben_monate': monate, 'whitelist_netze': netze,
                'whitelist_wirkung': wirkung, 'whitelist_benutzer_id': wl_id, 'anmeldemodus': modus, 'oeffentliche_adresse': adresse}
         alt = {k: speicher.option(k) for k in neu}
         for k, v in neu.items(): speicher.setze_option(k, v)
@@ -1154,4 +1250,4 @@ if __name__ == '__main__':
     threading.Thread(target=aufraeum_schleife, daemon=True).start()
     threading.Thread(target=berichte_schleife, daemon=True).start()
     print(f'Paperless-Sortierer: Port {PORT}, alle {INTERVALL} min', flush=True)
-    ThreadingHTTPServer(('0.0.0.0', PORT), Handler).serve_forever()
+    Server(('0.0.0.0', PORT), Handler).serve_forever()

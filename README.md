@@ -4,8 +4,7 @@ Sortiert neue Dokumente in [Paperless-ngx](https://docs.paperless-ngx.com/) vor:
 Titel, Person (Speicherpfad) und fehlende Korrespondenten. Sichere Dokumente schließt er ab, unsichere bekommen `#prüfen`
 und eine Notiz mit dem Grund. Die KI läuft über Ollama – am besten auf einem eigenen Rechner, weil die Dokumente vertraulich sind.
 
-![Statusseite](docs/screenshots/01-startseite.png)
-
+![Paperless-Sortierer](docs/screenshots/titelbild-paperless-sortierer.png)
 ## Funktionen
 
 - Zeitplan im Container, nie zwei Läufe gleichzeitig, Starten/Pausieren und Live-Protokoll in der Weboberfläche.
@@ -62,6 +61,14 @@ Dokumenttexte an fremde Rechner. Ohne Einverständnis bricht der Lauf ab.
 
 **Regeln in Kürze:** Nie gelöscht; Dokumenttyp und Besitzer werden nie geändert. Ein Korrespondent wird angelegt oder umgestellt,
 wenn der Name eindeutig im Dokument steht und der bisher eingetragene nicht. Speicherpfad nur für Person/Haushalt.
+
+## Schutz gegen Angriffe
+
+Fremde Adressen, die Köderwege aufrufen, viele unbekannte Seiten abfragen oder sich oft falsch anmelden, werden zeitweise
+gesperrt; Administratoren bekommen höchstens eine Sammelmeldung je Stunde (Protokoll, bei eingerichtetem E-Mail-Versand per
+Mail). Geräte im eigenen Netz werden nie gesperrt. Entsperren: Adresse in `data/entsperren.txt` schreiben oder den Container
+neu starten. Hinter einem Reverse-Proxy `VERTRAUTER_PROXY` setzen, sonst wirkt nur die Adresse des Proxys (keine Sperren).
+Eine große Überlastungsattacke auf die Leitung kann die App nicht abwehren.
 
 ## Betrieb als Container
 
